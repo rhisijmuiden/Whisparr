@@ -1,0 +1,38 @@
+name: Sync Fork With Upstream
+
+# Keeps this fork's v2-develop and v2 branches up to date with Whisparr/Whisparr.
+# Runs daily and can be started by hand from the Actions tab.
+#
+# The default GITHUB_TOKEN cannot push upstream changes to files under .github/workflows.
+# When upstream changes a workflow, add a repository secret SYNC_TOKEN with a fine-grained
+# token (Contents: read/write, Workflows: read/write) for this repository.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    if: github.repository != 'Whisparr/Whisparr'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [v2-develop, v2]
+    steps:
+      - name: Merge upstream into ${{ matrix.branch }}
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_TOKEN || github.token }}
+        run: |
+          if ! gh api "repos/${GITHUB_REPOSITORY}/branches/${{ matrix.branch }}" > /dev/null 2>&1; then
+            echo "Branch ${{ matrix.branch }} does not exist in this fork, skipping."
+            exit 0
+          fi
+
+          result=$(gh api -X POST "repos/${GITHUB_REPOSITORY}/merge-upstream" -f branch="${{ matrix.branch }}")
+          echo "$result"
+          echo "### ${{ matrix.branch }}: $(echo "$result" | jq -r '.message')" >> "$GITHUB_STEP_SUMMARY"
