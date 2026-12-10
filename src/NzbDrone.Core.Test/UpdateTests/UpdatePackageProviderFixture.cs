@@ -85,8 +85,9 @@ namespace NzbDrone.Core.Test.UpdateTests
         {
             var recent = Subject.GetRecentUpdates(branch, new Version(1, 0), null);
 
-            recent.Should().NotBeEmpty();
-            recent.Should().OnlyContain(c => c.FileName.Contains("develop"));
+            // The test channel takes pre-releases and production releases alike.
+            recent.Should().Contain(c => c.FileName.Contains("develop"));
+            recent.Should().Contain(c => !c.FileName.Contains("develop"));
         }
 
         [Test]
@@ -133,8 +134,8 @@ namespace NzbDrone.Core.Test.UpdateTests
             recent.Should().OnlyContain(c => c.FileName.Contains("Whisparr"));
             recent.Should().OnlyContain(c => c.ReleaseDate.Year >= 2014);
 
-            // Should only contain develop versions, not release
-            recent.Should().OnlyContain(c => c.FileName.Contains("develop"));
+            // The test channel sees develop builds as well as production releases
+            recent.Should().Contain(c => c.FileName.Contains("develop"));
 
             if (recentWithChanges.Any())
             {
@@ -159,9 +160,49 @@ namespace NzbDrone.Core.Test.UpdateTests
         {
             var recent = Subject.GetRecentUpdates("v2-develop", new Version(1, 0), null);
 
-            // Should have 2 develop releases (v2.1.0-develop.100 and v2.0.0-develop.50)
-            recent.Should().HaveCount(2);
-            recent.Should().OnlyContain(c => c.Version.Prerelease.Contains("develop"));
+            // Both develop builds and both production releases
+            recent.Should().HaveCount(4);
+        }
+
+        [Test]
+        public void test_channel_latest_update_is_the_highest_version_of_either_kind()
+        {
+            var latest = Subject.GetLatestUpdate("v2-develop", new Version(1, 0));
+
+            latest.Should().NotBeNull();
+            latest.DotNetVersion.Should().Be(new Version(2, 1, 0, 100));
+        }
+
+        [TestCase("v2.3.0.4", 2, 3, 0, 4)]
+        [TestCase("2.3.1.12", 2, 3, 1, 12)]
+        [TestCase("v2.1.0-release.50", 2, 1, 0, 50)]
+        [TestCase("v2.1.0-develop.100", 2, 1, 0, 100)]
+        public void should_parse_release_tags(string tag, int major, int minor, int patch, int build)
+        {
+            GithubUpdatePackageProvider.TryParseReleaseVersion(tag, out var version).Should().BeTrue();
+
+            new UpdatePackage { Version = version }.DotNetVersion.Should().Be(new Version(major, minor, patch, build));
+        }
+
+        [TestCase("")]
+        [TestCase("latest")]
+        public void should_not_parse_invalid_tags(string tag)
+        {
+            GithubUpdatePackageProvider.TryParseReleaseVersion(tag, out _).Should().BeFalse();
+        }
+
+        [Test]
+        public void glibc_linux_should_not_pick_a_musl_package()
+        {
+            if (OsInfo.Os != Os.Linux)
+            {
+                Assert.Ignore("Only meaningful on glibc Linux");
+            }
+
+            var recent = Subject.GetRecentUpdates("v2", new Version(1, 0), null);
+
+            recent.Should().NotBeEmpty();
+            recent.Should().OnlyContain(c => !c.FileName.Contains("musl"));
         }
     }
 }

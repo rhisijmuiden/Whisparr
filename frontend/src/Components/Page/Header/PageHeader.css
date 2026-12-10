@@ -37,6 +37,43 @@
   flex-grow: 1;
 }
 
+.info {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  color: var(--white);
+}
+
+.updateDot {
+  position: absolute;
+  top: 16px;
+  right: 6px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--pageHeaderBackgroundColor);
+  border-radius: 50%;
+  background-color: var(--themeRed);
+  box-shadow: 0 0 0 0 rgba(224, 69, 111, 0.6);
+  animation: pulse 2s infinite;
+  pointer-events: none;
+}
+
+@keyframes pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(224, 69, 111, 0.6);
+  }
+
+  70% {
+    box-shadow: 0 0 0 8px rgba(224, 69, 111, 0);
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 rgba(224, 69, 111, 0);
+  }
+}
+
 .donate {
   composes: link from '~Components/Link/Link.css';
 

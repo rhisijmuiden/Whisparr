@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using FluentAssertions;
@@ -349,6 +349,26 @@ namespace NzbDrone.Core.Test.UpdateTests
 
             Mocker.GetMock<IProcessProvider>()
                 .Verify(c => c.Start(It.IsAny<string>(), It.Is<string>(s => s.StartsWith("12")), null, null, null), Times.Never());
+        }
+
+        [Test]
+        public void should_not_install_scheduled_update_when_automatic_updates_are_off()
+        {
+            Mocker.GetMock<IConfigFileProvider>().SetupGet(s => s.UpdateAutomatically).Returns(false);
+
+            Subject.Execute(new ApplicationUpdateCommand { Trigger = CommandTrigger.Scheduled });
+
+            Mocker.GetMock<IHttpClient>().Verify(c => c.DownloadFile(It.IsAny<string>(), It.IsAny<string>()), Times.Never());
+        }
+
+        [Test]
+        public void should_install_manual_update_when_automatic_updates_are_off()
+        {
+            Mocker.GetMock<IConfigFileProvider>().SetupGet(s => s.UpdateAutomatically).Returns(false);
+
+            Subject.Execute(new ApplicationUpdateCommand { Trigger = CommandTrigger.Manual });
+
+            Mocker.GetMock<IHttpClient>().Verify(c => c.DownloadFile(_updatePackage.Url, It.IsAny<string>()), Times.Once());
         }
 
         [TearDown]

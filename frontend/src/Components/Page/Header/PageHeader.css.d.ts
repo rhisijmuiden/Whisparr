@@ -3,11 +3,14 @@
 interface CssExports {
   'donate': string;
   'header': string;
+  'info': string;
   'logo': string;
   'logoContainer': string;
   'logoLink': string;
+  'pulse': string;
   'right': string;
   'sidebarToggleContainer': string;
+  'updateDot': string;
 }
 export const cssExports: CssExports;
 export default cssExports;

@@ -7,6 +7,8 @@ import useKeyboardShortcuts from 'Helpers/Hooks/useKeyboardShortcuts';
 import { icons } from 'Helpers/Props';
 import { setIsSidebarVisible } from 'Store/Actions/appActions';
 import translate from 'Utilities/String/translate';
+import InfoModal from './Info/InfoModal';
+import { useUpdateStatus } from './Info/useUpdateStatus';
 import KeyboardShortcutsModal from './KeyboardShortcutsModal';
 import PageHeaderActionsMenu from './PageHeaderActionsMenu';
 import SafeForWorkButtonConnector from './SafeForWorkButtonConnector';
@@ -21,7 +23,19 @@ function PageHeader() {
   const [isKeyboardShortcutsModalOpen, setIsKeyboardShortcutsModalOpen] =
     useState(false);
 
+  const [isInfoModalOpen, setIsInfoModalOpen] = useState(false);
+  const { data: updateStatus } = useUpdateStatus();
+  const hasUpdate = !!updateStatus?.updateAvailable;
+
   const { bindShortcut, unbindShortcut } = useKeyboardShortcuts();
+
+  const handleInfoPress = useCallback(() => {
+    setIsInfoModalOpen(true);
+  }, []);
+
+  const handleInfoModalClose = useCallback(() => {
+    setIsInfoModalOpen(false);
+  }, []);
 
   const handleSidebarToggle = useCallback(() => {
     dispatch(setIsSidebarVisible({ isSidebarVisible: !isSidebarVisible }));
@@ -72,6 +86,23 @@ function PageHeader() {
       <div className={styles.right}>
         <SafeForWorkButtonConnector />
 
+        <div className={styles.info}>
+          <IconButton
+            name={icons.INFO}
+            aria-label={translate('Info')}
+            title={
+              hasUpdate
+                ? translate('UpdateAvailableVersion', {
+                    version: updateStatus?.latestVersion ?? '',
+                  })
+                : translate('Info')
+            }
+            size={16}
+            onPress={handleInfoPress}
+          />
+          {hasUpdate ? <span className={styles.updateDot} /> : null}
+        </div>
+
         <IconButton
           className={styles.donate}
           name={icons.HEART}
@@ -85,6 +116,8 @@ function PageHeader() {
           onKeyboardShortcutsPress={handleOpenKeyboardShortcutsModal}
         />
       </div>
+
+      <InfoModal isOpen={isInfoModalOpen} onModalClose={handleInfoModalClose} />
 
       <KeyboardShortcutsModal
         isOpen={isKeyboardShortcutsModalOpen}

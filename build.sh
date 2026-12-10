@@ -137,10 +137,12 @@ PackageLinux()
 
     echo "Adding Whisparr.Mono to UpdatePackage"
     cp $folder/Whisparr.Mono.* $folder/Whisparr.Update
-    if [ "$framework" = "net10.0" ]; then
-        cp $folder/Mono.Posix.NETStandard.* $folder/Whisparr.Update
-        cp $folder/libMonoPosixHelper.* $folder/Whisparr.Update
-    fi
+    # Older builds used Mono.Posix, current ones use Openur.Mono.Unix: copy what exists.
+    for helper in Mono.Posix.NETStandard.* libMonoPosixHelper.* Openur.Mono.Unix.* libMono.Unix.*; do
+        for file in $folder/$helper; do
+            [ -e "$file" ] && cp "$file" $folder/Whisparr.Update
+        done
+    done
 
     ProgressEnd "Creating $runtime Package for $framework"
 }
@@ -165,10 +167,12 @@ PackageMacOS()
 
     echo "Adding Whisparr.Mono to UpdatePackage"
     cp $folder/Whisparr.Mono.* $folder/Whisparr.Update
-    if [ "$framework" = "net10.0" ]; then
-        cp $folder/Mono.Posix.NETStandard.* $folder/Whisparr.Update
-        cp $folder/libMonoPosixHelper.* $folder/Whisparr.Update
-    fi
+    # Older builds used Mono.Posix, current ones use Openur.Mono.Unix: copy what exists.
+    for helper in Mono.Posix.NETStandard.* libMonoPosixHelper.* Openur.Mono.Unix.* libMono.Unix.*; do
+        for file in $folder/$helper; do
+            [ -e "$file" ] && cp "$file" $folder/Whisparr.Update
+        done
+    done
 
     ProgressEnd 'Creating MacOS Package'
 }

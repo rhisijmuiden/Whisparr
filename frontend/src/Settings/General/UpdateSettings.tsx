@@ -13,7 +13,7 @@ import General from 'typings/Settings/General';
 import titleCase from 'Utilities/String/titleCase';
 import translate from 'Utilities/String/translate';
 
-const branchValues = ['main', 'develop'];
+const branchValues = ['v2', 'v2-develop'];
 
 interface UpdateSettingsProps {
   branch: PendingSection<General>['branch'];
