@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { createSelector } from 'reselect';
 import EpisodesAppState from 'App/State/EpisodesAppState';
@@ -48,6 +48,39 @@ const columns = [
   },
 ];
 
+function normalize(value: string) {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/&/g, 'and')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+// Every word of the filter has to appear in the title, a performer or the release date, in any order.
+function matchesFilter(episode: Episode, words: string[]) {
+  if (!words.length) {
+    return true;
+  }
+
+  const actors = episode.actors ?? [];
+
+  const haystack = normalize(
+    [
+      episode.title,
+      episode.releaseDate,
+      ...actors.map((a) => `${a.character ?? ''} ${a.name ?? ''}`),
+    ].join(' ')
+  );
+
+  const compactHaystack = haystack.replace(/ /g, '');
+
+  return words.every(
+    (word) => haystack.includes(word) || compactHaystack.includes(word)
+  );
+}
+
 function episodesSelector() {
   return createSelector(
     createClientSideCollectionSelector('episodeSelection'),
@@ -76,7 +109,6 @@ function SelectEpisodeModalContent(props: SelectEpisodeModalContentProps) {
   const {
     selectedIds,
     seriesId,
-    seasonNumber,
     selectedDetails,
     modalTitle,
     onEpisodesSelect,
@@ -99,7 +131,7 @@ function SelectEpisodeModalContent(props: SelectEpisodeModalContentProps) {
 
   const onFilterChange = useCallback(
     ({ value }: InputChanged<string>) => {
-      setFilter(value.toLowerCase());
+      setFilter(value);
     },
     [setFilter]
   );
@@ -170,7 +202,9 @@ function SelectEpisodeModalContent(props: SelectEpisodeModalContentProps) {
 
   useEffect(
     () => {
-      dispatch(fetchEpisodes({ seriesId, seasonNumber }));
+      // Load the scenes of every year: the year in a file name is often missing or wrong,
+      // so limiting the list to one year hides the scene the user is looking for.
+      dispatch(fetchEpisodes({ seriesId }));
 
       return () => {
         dispatch(clearEpisodes());
@@ -178,6 +212,11 @@ function SelectEpisodeModalContent(props: SelectEpisodeModalContentProps) {
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
+  );
+
+  const filterWords = useMemo(
+    () => normalize(filter).split(' ').filter(Boolean),
+    [filter]
   );
 
   let details = selectedDetails;
@@ -226,7 +265,7 @@ function SelectEpisodeModalContent(props: SelectEpisodeModalContentProps) {
             >
               <TableBody>
                 {items.map((item) => {
-                  return item.title.toLowerCase().includes(filter) ? (
+                  return matchesFilter(item, filterWords) ? (
                     <SelectEpisodeRow
                       key={item.id}
                       id={item.id}
