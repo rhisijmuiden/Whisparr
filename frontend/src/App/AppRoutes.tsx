@@ -6,6 +6,7 @@ import Queue from 'Activity/Queue/Queue';
 import AddNewSeries from 'AddSeries/AddNewSeries/AddNewSeries';
 import BrowseSites from 'AddSeries/BrowseSites/BrowseSites';
 import ImportSeriesPage from 'AddSeries/ImportSeries/ImportSeriesPage';
+import AutoImport from 'AutoImport/AutoImport';
 import CalendarPage from 'Calendar/CalendarPage';
 import NotFound from 'Components/NotFound';
 import Switch from 'Components/Router/Switch';
@@ -75,6 +76,8 @@ function AppRoutes() {
       <Route path="/performers" component={FollowedPerformers} />
 
       <Route path="/duplicates" component={Duplicates} />
+
+      <Route path="/activity/autoimport" component={AutoImport} />
 
       <Route path="/add/import" component={ImportSeriesPage} />
 

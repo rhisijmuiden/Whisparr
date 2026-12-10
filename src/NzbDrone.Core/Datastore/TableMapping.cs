@@ -25,6 +25,7 @@ using NzbDrone.Core.Instrumentation;
 using NzbDrone.Core.Jobs;
 using NzbDrone.Core.Languages;
 using NzbDrone.Core.MediaFiles;
+using NzbDrone.Core.MediaFiles.WatchFolders;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.Notifications;
 using NzbDrone.Core.Organizer;
@@ -144,6 +145,9 @@ namespace NzbDrone.Core.Datastore
                   .Ignore(e => e.RemoteEpisode);
 
             Mapper.Entity<RemotePathMapping>("RemotePathMappings").RegisterModel();
+
+            Mapper.Entity<WatchFolder>("WatchFolders").RegisterModel();
+            Mapper.Entity<WatchFolderItem>("WatchFolderItems").RegisterModel();
             Mapper.Entity<Tag>("Tags").RegisterModel();
             Mapper.Entity<ReleaseProfile>("ReleaseProfiles").RegisterModel();
 

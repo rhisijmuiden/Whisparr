@@ -1,0 +1,415 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using NLog;
+using NzbDrone.Common.Disk;
+using NzbDrone.Common.EnvironmentInfo;
+using NzbDrone.Common.Extensions;
+using NzbDrone.Core.MediaFiles.EpisodeImport;
+using NzbDrone.Core.Messaging.Commands;
+
+namespace NzbDrone.Core.MediaFiles.WatchFolders
+{
+    public class WatchFolderImportService : IExecute<WatchFolderScanCommand>
+    {
+        // A file changed this recently is most likely still being copied into the folder
+        public static readonly TimeSpan SettleTime = TimeSpan.FromMinutes(2);
+
+        // Library can grow (site refresh, new site added), so unmatched files are retried now and then
+        public static readonly TimeSpan NoMatchRetry = TimeSpan.FromHours(6);
+        public static readonly TimeSpan FailedRetry = TimeSpan.FromHours(1);
+        public static readonly TimeSpan KeepImported = TimeSpan.FromDays(30);
+
+        private static readonly HashSet<string> SkippedFolderNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "@eaDir", "#recycle", "#snapshot", "$RECYCLE.BIN", "System Volume Information", ".Trash", ".Trashes", "lost+found"
+        };
+
+        // Left behind by collections and safe to remove together with the folder once the videos are imported
+        private static readonly HashSet<string> JunkExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ".nfo", ".txt", ".jpg", ".jpeg", ".png", ".gif", ".webp", ".url", ".sfv", ".srr", ".nzb", ".md5", ".sha1", ".db", ".ds_store", ".torrent"
+        };
+
+        private readonly IWatchFolderService _watchFolderService;
+        private readonly IWatchFolderRepository _watchFolderRepository;
+        private readonly IWatchFolderItemRepository _itemRepository;
+        private readonly IWatchFolderSeriesResolver _seriesResolver;
+        private readonly IDownloadedEpisodesImportService _importService;
+        private readonly IDiskScanService _diskScanService;
+        private readonly IDiskProvider _diskProvider;
+        private readonly Logger _logger;
+
+        public WatchFolderImportService(IWatchFolderService watchFolderService,
+                                        IWatchFolderRepository watchFolderRepository,
+                                        IWatchFolderItemRepository itemRepository,
+                                        IWatchFolderSeriesResolver seriesResolver,
+                                        IDownloadedEpisodesImportService importService,
+                                        IDiskScanService diskScanService,
+                                        IDiskProvider diskProvider,
+                                        Logger logger)
+        {
+            _watchFolderService = watchFolderService;
+            _watchFolderRepository = watchFolderRepository;
+            _itemRepository = itemRepository;
+            _seriesResolver = seriesResolver;
+            _importService = importService;
+            _diskScanService = diskScanService;
+            _diskProvider = diskProvider;
+            _logger = logger;
+        }
+
+        public void Execute(WatchFolderScanCommand message)
+        {
+            foreach (var watchFolder in _watchFolderService.All().Where(w => w.Enabled))
+            {
+                try
+                {
+                    Scan(watchFolder, message.Force);
+                }
+                catch (Exception ex)
+                {
+                    _logger.Error(ex, "Watch folder scan of '{0}' failed", watchFolder.Path);
+                    SaveScanState(watchFolder, "WatchFolderScanFailed", ex.Message);
+                }
+            }
+        }
+
+        public void Scan(WatchFolder watchFolder, bool force)
+        {
+            var access = _watchFolderService.CheckAccess(watchFolder);
+            var conflict = _watchFolderService.GetPathConflict(watchFolder.Path, watchFolder.Id);
+
+            if (conflict != null)
+            {
+                // A root folder added later can make an existing watch folder dangerous to import from
+                _logger.Warn("Skipping watch folder '{0}': {1}", watchFolder.Path, conflict);
+                SaveScanState(watchFolder, conflict, null);
+                return;
+            }
+
+            if (access.Problem != null)
+            {
+                _logger.Warn("Skipping watch folder '{0}': {1}", watchFolder.Path, access.Problem);
+                SaveScanState(watchFolder, access.Problem, watchFolder.Path);
+                return;
+            }
+
+            var unreadable = new List<string>();
+            var files = FindVideoFiles(watchFolder.Path, unreadable);
+            var comparer = OsInfo.IsWindows ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            var known = _itemRepository.GetByWatchFolder(watchFolder.Id)
+                                       .GroupBy(i => i.Path, comparer)
+                                       .ToDictionary(g => g.Key, g => g.First(), comparer);
+            var seen = new HashSet<string>(comparer);
+            var importedFolders = new HashSet<string>(comparer);
+            var now = DateTime.UtcNow;
+
+            _logger.Debug("Watch folder '{0}': {1} video files", watchFolder.Path, files.Count);
+
+            foreach (var file in files)
+            {
+                seen.Add(file);
+                known.TryGetValue(file, out var item);
+
+                var processed = ProcessFile(watchFolder, file, item, force, now);
+
+                if (processed == null)
+                {
+                    continue;
+                }
+
+                if (processed.Status == WatchFolderItemStatus.Imported && watchFolder.ImportMode == WatchFolderImportMode.Move)
+                {
+                    importedFolders.Add(Path.GetDirectoryName(file));
+                }
+
+                if (processed.Id == 0)
+                {
+                    _itemRepository.Insert(processed);
+                }
+                else
+                {
+                    _itemRepository.Update(processed);
+                }
+            }
+
+            // Files that are gone (moved by us, or removed by someone else)
+            var stale = known.Values
+                             .Where(i => !seen.Contains(i.Path))
+                             .Where(i => i.Status != WatchFolderItemStatus.Imported || i.LastAttempt < now - KeepImported)
+                             .Select(i => i.Id)
+                             .ToList();
+
+            if (stale.Any())
+            {
+                _itemRepository.DeleteMany(stale);
+            }
+
+            if (watchFolder.CleanUpFolders)
+            {
+                foreach (var folder in importedFolders)
+                {
+                    RemoveEmptyFolders(watchFolder.Path, folder);
+                }
+            }
+
+            if (unreadable.Any())
+            {
+                var detail = string.Join(", ", unreadable.Take(5));
+
+                if (unreadable.Count > 5)
+                {
+                    detail += $" (+{unreadable.Count - 5})";
+                }
+
+                SaveScanState(watchFolder, "WatchFolderSubfoldersNotReadable", detail);
+            }
+            else
+            {
+                SaveScanState(watchFolder, null, null);
+            }
+        }
+
+        private WatchFolderItem ProcessFile(WatchFolder watchFolder, string file, WatchFolderItem item, bool force, DateTime now)
+        {
+            long size;
+            DateTime lastWrite;
+
+            try
+            {
+                var info = new FileInfo(file);
+                size = info.Length;
+                lastWrite = info.LastWriteTimeUtc;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return Record(item, watchFolder, file, 0, DateTime.MinValue, now, WatchFolderItemStatus.Failed, "WatchFolderReasonAccessDenied", ex.Message);
+            }
+
+            var unchanged = item != null && item.Size == size && item.LastWriteTime == lastWrite;
+
+            if (unchanged && !force)
+            {
+                switch (item.Status)
+                {
+                    case WatchFolderItemStatus.Imported:
+                        return null;
+                    case WatchFolderItemStatus.NoMatch:
+                    case WatchFolderItemStatus.Rejected:
+                        if (item.LastAttempt > now - NoMatchRetry)
+                        {
+                            return null;
+                        }
+
+                        break;
+                    case WatchFolderItemStatus.Failed:
+                        if (item.LastAttempt > now - FailedRetry)
+                        {
+                            return null;
+                        }
+
+                        break;
+                }
+            }
+            else if (unchanged && item.Status == WatchFolderItemStatus.Imported)
+            {
+                // Copy mode leaves the file behind: never import it twice, not even on a forced scan
+                return null;
+            }
+
+            if (lastWrite > now - SettleTime)
+            {
+                return Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Waiting, "WatchFolderReasonStillWriting", null, countAttempt: false);
+            }
+
+            if (_diskProvider.IsFileLocked(file))
+            {
+                return Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Waiting, "WatchFolderReasonFileLocked", null, countAttempt: false);
+            }
+
+            try
+            {
+                var match = _seriesResolver.Resolve(watchFolder.Path, file);
+
+                if (match.Series == null)
+                {
+                    return Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.NoMatch, "WatchFolderReasonNoSiteMatch", string.Join(", ", match.Tried));
+                }
+
+                var importMode = watchFolder.ImportMode == WatchFolderImportMode.Copy ? ImportMode.Copy : ImportMode.Move;
+                var results = _importService.ProcessPath(file, importMode, match.Series);
+                var imported = results.FirstOrDefault(r => r.Result == ImportResultType.Imported);
+
+                WatchFolderItem record;
+
+                if (imported != null)
+                {
+                    var episodes = imported.ImportDecision.LocalEpisode.Episodes ?? new List<Tv.Episode>();
+                    var title = string.Join(", ", episodes.Select(e => e.Title));
+                    record = Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Imported, "WatchFolderReasonImported", $"{match.Series.Title} - {title}");
+                }
+                else
+                {
+                    var reasons = results.SelectMany(r => r.Errors)
+                                         .Concat(results.SelectMany(r => r.ImportDecision.Rejections.Select(j => j.Message)))
+                                         .Where(m => m.IsNotNullOrWhiteSpace())
+                                         .Distinct()
+                                         .ToList();
+
+                    var message = reasons.Any() ? string.Join("; ", reasons) : null;
+                    record = Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Rejected, "WatchFolderReasonRejected", message);
+                }
+
+                record.SeriesId = match.Series.Id;
+                record.MatchedBy = match.MatchedBy;
+
+                return record;
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                _logger.Warn(ex, "No permission to import '{0}'", file);
+                return Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Failed, "WatchFolderReasonAccessDenied", ex.Message);
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn(ex, "Failed to import '{0}' from watch folder", file);
+                return Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Failed, "WatchFolderReasonImportFailed", ex.Message);
+            }
+        }
+
+        private static WatchFolderItem Record(WatchFolderItem item,
+                                              WatchFolder watchFolder,
+                                              string file,
+                                              long size,
+                                              DateTime lastWrite,
+                                              DateTime now,
+                                              WatchFolderItemStatus status,
+                                              string reason,
+                                              string message,
+                                              bool countAttempt = true)
+        {
+            item ??= new WatchFolderItem
+            {
+                WatchFolderId = watchFolder.Id,
+                Path = file,
+                FirstSeen = now
+            };
+
+            item.Size = size;
+            item.LastWriteTime = lastWrite;
+            item.Status = status;
+            item.Reason = reason;
+            item.Message = message?.Length > 2000 ? message.Substring(0, 2000) : message;
+            item.LastAttempt = now;
+            item.SeriesId = null;
+            item.MatchedBy = null;
+
+            if (countAttempt)
+            {
+                item.Attempts++;
+            }
+
+            return item;
+        }
+
+        private List<string> FindVideoFiles(string root, List<string> unreadable)
+        {
+            var files = new List<string>();
+            var pending = new Stack<string>();
+            pending.Push(root);
+
+            while (pending.Count > 0)
+            {
+                var directory = pending.Pop();
+
+                try
+                {
+                    files.AddRange(Directory.EnumerateFiles(directory)
+                                            .Where(f => MediaFileExtensions.Extensions.Contains(Path.GetExtension(f))));
+
+                    foreach (var subFolder in Directory.EnumerateDirectories(directory))
+                    {
+                        var name = Path.GetFileName(subFolder);
+
+                        if (name.StartsWith(".") || SkippedFolderNames.Contains(name))
+                        {
+                            continue;
+                        }
+
+                        // Symlinked folders can loop back into the tree
+                        if (new DirectoryInfo(subFolder).LinkTarget != null)
+                        {
+                            continue;
+                        }
+
+                        pending.Push(subFolder);
+                    }
+                }
+                catch (Exception ex) when (ex is UnauthorizedAccessException || ex is IOException)
+                {
+                    _logger.Debug(ex, "Cannot read watch folder subfolder '{0}'", directory);
+                    unreadable.Add(directory);
+                }
+            }
+
+            // Drops samples, extras and other folders the regular disk scan also ignores
+            return _diskScanService.FilterPaths(root, files)
+                                   .Where(f => !Path.GetFileName(f).StartsWith("._"))
+                                   .ToList();
+        }
+
+        private void RemoveEmptyFolders(string root, string folder)
+        {
+            var current = folder;
+
+            while (current.IsNotNullOrWhiteSpace() && root.IsParentPath(current))
+            {
+                try
+                {
+                    if (!Directory.Exists(current))
+                    {
+                        current = Path.GetDirectoryName(current);
+                        continue;
+                    }
+
+                    if (Directory.EnumerateDirectories(current).Any())
+                    {
+                        return;
+                    }
+
+                    var leftovers = Directory.EnumerateFiles(current).ToList();
+
+                    if (leftovers.Any(f => !JunkExtensions.Contains(Path.GetExtension(f)) && !Path.GetFileName(f).Equals("Thumbs.db", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        return;
+                    }
+
+                    if (leftovers.Sum(f => new FileInfo(f).Length) > 50L * 1024 * 1024)
+                    {
+                        return;
+                    }
+
+                    _logger.Debug("Removing emptied watch folder subfolder '{0}'", current);
+                    _diskProvider.DeleteFolder(current, true);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    _logger.Debug(ex, "Could not remove '{0}'", current);
+                    return;
+                }
+
+                current = Path.GetDirectoryName(current);
+            }
+        }
+
+        private void SaveScanState(WatchFolder watchFolder, string error, string detail)
+        {
+            watchFolder.LastScan = DateTime.UtcNow;
+            watchFolder.LastScanError = error;
+            watchFolder.LastScanDetail = detail;
+            _watchFolderRepository.SetFields(watchFolder, w => w.LastScan, w => w.LastScanError, w => w.LastScanDetail);
+        }
+    }
+}
