@@ -62,6 +62,26 @@ interface HealthCheckItem {
   message: string;
 }
 
+interface AutoImportProblem {
+  id: number;
+  path: string;
+  status: 'waiting' | 'imported' | 'noMatch' | 'rejected' | 'failed';
+  reason?: string;
+  message?: string;
+  lastAttempt: string;
+}
+
+interface AutoImportHealth {
+  folders: number;
+  imported: number;
+  waiting: number;
+  noMatch: number;
+  rejected: number;
+  failed: number;
+  state: DashboardState;
+  recentProblems: AutoImportProblem[];
+}
+
 interface Dashboard {
   generatedAt: string;
   overall: DashboardState;
@@ -70,6 +90,13 @@ interface Dashboard {
   indexers: ProviderHealth[];
   downloadClients: ProviderHealth[];
   checks: HealthCheckItem[];
+  autoImport?: AutoImportHealth;
+}
+
+function fileName(path: string) {
+  const parts = path.split(/[\\/]/);
+
+  return parts[parts.length - 1] || path;
 }
 
 const PATH = '/system/healthdashboard';
@@ -196,7 +223,8 @@ function HealthDashboard() {
         (c) => c.state === 'error' || c.state === 'warning'
       ).length +
       data.checks.filter((c) => c.type === 'error' || c.type === 'warning')
-        .length
+        .length +
+      (data.autoImport?.failed ?? 0)
     : 0;
 
   return (
@@ -400,6 +428,76 @@ function HealthDashboard() {
                   items={data.downloadClients}
                   emptyText={translate('NoDownloadClientsFound')}
                 />
+              </div>
+
+              <div className={classNames(styles.panel, styles.fullWidth)}>
+                <div className={styles.panelHeader}>
+                  <span>
+                    <Icon name={icons.FOLDER_OPEN} /> {translate('AutoImport')}
+                  </span>
+                  <Link to="/activity/autoimport">
+                    <Icon name={icons.SETTINGS} />
+                  </Link>
+                </div>
+
+                {data.autoImport && data.autoImport.folders ? (
+                  <>
+                    <div className={styles.row}>
+                      <span className={stateDot(data.autoImport.state)} />
+                      <div className={styles.rowMain}>
+                        <div className={styles.chips}>
+                          <Label kind={kinds.SUCCESS}>
+                            {data.autoImport.imported}{' '}
+                            {translate('WatchFolderStatusImported')}
+                          </Label>
+                          <Label kind={kinds.INFO}>
+                            {data.autoImport.waiting}{' '}
+                            {translate('WatchFolderStatusWaiting')}
+                          </Label>
+                          <Label kind={kinds.WARNING}>
+                            {data.autoImport.noMatch + data.autoImport.rejected}{' '}
+                            {translate('WatchFolderNotImported')}
+                          </Label>
+                          <Label kind={kinds.DANGER}>
+                            {data.autoImport.failed}{' '}
+                            {translate('WatchFolderStatusFailed')}
+                          </Label>
+                        </div>
+                      </div>
+                    </div>
+
+                    {data.autoImport.recentProblems.map((item) => (
+                      <div key={item.id} className={styles.row}>
+                        <span
+                          className={stateDot(
+                            item.status === 'failed' ? 'error' : 'warning'
+                          )}
+                        />
+                        <div className={styles.rowMain}>
+                          <div className={styles.rowTitle} title={item.path}>
+                            {fileName(item.path)}
+                          </div>
+                          <div className={styles.rowSub}>
+                            {item.reason ? translate(item.reason) : null}
+                            {item.message && item.status !== 'noMatch'
+                              ? ` · ${item.message}`
+                              : null}
+                          </div>
+                        </div>
+                        <div className={styles.rowSide}>
+                          {new Date(item.lastAttempt).toLocaleString()}
+                        </div>
+                      </div>
+                    ))}
+                  </>
+                ) : (
+                  <div className={styles.empty}>
+                    {translate('NoWatchFolders')}{' '}
+                    <Link to="/activity/autoimport">
+                      {translate('AddWatchFolder')}
+                    </Link>
+                  </div>
+                )}
               </div>
 
               <div className={classNames(styles.panel, styles.fullWidth)}>

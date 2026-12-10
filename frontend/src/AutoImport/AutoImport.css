@@ -1,0 +1,348 @@
+.hero {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 18px;
+
+  margin-bottom: 24px;
+  padding: 22px 26px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #3b2a63, #7b3fa0 55%, #c2477d);
+  box-shadow: 0 8px 24px var(--cardShadowColor);
+  color: #fff;
+}
+
+.heroText {
+  flex: 1 1 320px;
+}
+
+.heroTitle {
+  font-weight: 700;
+  font-size: 22px;
+}
+
+.heroSubtitle {
+  margin-top: 4px;
+  max-width: 640px;
+  font-size: 13px;
+  opacity: 0.9;
+}
+
+.stats {
+  display: flex;
+  gap: 10px;
+}
+
+.stat {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  padding: 10px 14px;
+
+  min-width: 84px;
+  border-radius: 12px;
+  background-color: rgba(255, 255, 255, 0.14);
+  font-size: 12px;
+  backdrop-filter: blur(6px);
+}
+
+.statValue {
+  font-weight: 700;
+  font-size: 22px;
+}
+
+.section {
+  margin-bottom: 28px;
+}
+
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+
+  margin-bottom: 14px;
+}
+
+.sectionTitle {
+  margin: 0 0 12px;
+  font-weight: 600;
+  font-size: 20px;
+}
+
+.sectionHeader .sectionTitle {
+  margin: 0;
+}
+
+.formCard {
+  margin-bottom: 28px;
+  padding: 18px 20px 8px;
+  border-radius: 14px;
+  background-color: var(--cardBackgroundColor);
+  box-shadow: 0 2px 10px var(--cardShadowColor);
+}
+
+.formActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+
+  padding: 8px 0 12px;
+}
+
+.folderGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 18px;
+}
+
+.folderCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+
+  padding: 16px 18px;
+  border-radius: 14px;
+  background-color: var(--cardBackgroundColor);
+  box-shadow: 0 2px 8px var(--cardShadowColor);
+  transition: box-shadow 150ms ease;
+}
+
+.folderCard:hover {
+  box-shadow: 0 8px 22px var(--cardShadowColor);
+}
+
+.folderHeader {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.folderPath {
+  flex: 1 1 auto;
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: 15px;
+  font-family: var(--defaultFontFamily);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.problem {
+  padding: 10px 12px;
+  border-left: 3px solid var(--warningColor);
+  border-radius: 8px;
+  background-color: rgba(240, 168, 58, 0.1);
+  font-size: 13px;
+}
+
+.problemDetail {
+  margin-top: 4px;
+  color: var(--helpTextColor);
+  word-break: break-all;
+  font-size: 12px;
+}
+
+.counters {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+
+  font-size: 13px;
+}
+
+.counterOk,
+.counterInfo,
+.counterWarning,
+.counterError {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background-color: var(--rowHoverBackgroundColor, rgba(127, 127, 127, 0.08));
+}
+
+.counterOk {
+  border-left: 3px solid var(--successColor);
+}
+
+.counterInfo {
+  border-left: 3px solid var(--infoColor);
+}
+
+.counterWarning {
+  border-left: 3px solid var(--warningColor);
+}
+
+.counterError {
+  border-left: 3px solid var(--dangerColor);
+}
+
+.folderFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.folderActions {
+  display: flex;
+  gap: 6px;
+}
+
+.muted {
+  color: var(--helpTextColor);
+  font-size: 12px;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.filter {
+  padding: 5px 12px;
+  border: 1px solid var(--borderColor);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.filter:hover {
+  background-color: var(--rowHoverBackgroundColor, rgba(127, 127, 127, 0.08));
+}
+
+.filterActive,
+.filterActive:hover {
+  border-color: var(--themeLightColor, #7b3fa0);
+  background-color: var(--themeLightColor, #7b3fa0);
+  color: #fff;
+}
+
+.list {
+  overflow: hidden;
+  border-radius: 14px;
+  background-color: var(--cardBackgroundColor);
+  box-shadow: 0 2px 8px var(--cardShadowColor);
+}
+
+.item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+
+  padding: 12px 18px;
+}
+
+.item + .item {
+  border-top: 1px solid var(--borderColor);
+}
+
+.item .dot {
+  margin-top: 6px;
+}
+
+.itemMain {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.itemPath {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.itemReason {
+  margin-top: 2px;
+  font-size: 13px;
+}
+
+.itemDetail {
+  margin-top: 2px;
+  color: var(--helpTextColor);
+  word-break: break-word;
+  font-size: 12px;
+}
+
+.itemSide {
+  display: flex;
+  align-items: flex-end;
+  flex: 0 0 auto;
+  flex-direction: column;
+  font-size: 13px;
+  gap: 4px;
+}
+
+.retryButton {
+  margin-top: 4px;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+
+.empty {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+
+  padding: 32px;
+  border-radius: 14px;
+  background-color: var(--cardBackgroundColor);
+  color: var(--helpTextColor);
+  text-align: center;
+  gap: 12px;
+}
+
+.dot {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.ok {
+  background-color: var(--successColor);
+}
+
+.info {
+  background-color: var(--infoColor);
+}
+
+.warning {
+  background-color: var(--warningColor);
+}
+
+.error {
+  background-color: var(--dangerColor);
+  box-shadow: 0 0 0 4px rgba(226, 82, 90, 0.2);
+}
+
+.disabled {
+  background-color: var(--disabledColor, #999);
+}
+
+@media only screen and (max-width: $breakpointSmall) {
+  .folderGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .item {
+    flex-wrap: wrap;
+  }
+
+  .itemSide {
+    align-items: flex-start;
+  }
+}
