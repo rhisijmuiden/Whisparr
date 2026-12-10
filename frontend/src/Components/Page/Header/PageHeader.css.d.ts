@@ -7,6 +7,7 @@ interface CssExports {
   'logo': string;
   'logoContainer': string;
   'logoLink': string;
+  'pulse': string;
   'right': string;
   'sidebarToggleContainer': string;
   'updateDot': string;
