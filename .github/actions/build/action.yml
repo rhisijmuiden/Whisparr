@@ -142,6 +142,8 @@ runs:
             cp -r _output/Whisparr.Update/$framework/$runtime/publish $folder/Whisparr.Update
             cp LICENSE $folder
             cp -r _output/$framework-windows/$runtime/publish/* $folder 2>/dev/null || true
+            echo "Adding Windows service scripts"
+            cp distribution/windows/service/*.ps1 $folder
             echo "Removing Whisparr.Mono"
             rm -f $folder/Whisparr.Mono.*
             rm -f $folder/Openur.Mono.Unix.*
