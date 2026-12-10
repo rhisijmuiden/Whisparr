@@ -6,7 +6,6 @@ using FluentAssertions;
 using Moq;
 using NUnit.Framework;
 using NzbDrone.Common.Extensions;
-using NzbDrone.Core.MetadataSource.SkyHook;
 using NzbDrone.Core.Test.Framework;
 using NzbDrone.Core.Tv;
 using NzbDrone.Test.Common;
@@ -24,12 +23,43 @@ namespace NzbDrone.Core.Test.TvTests
         [OneTimeSetUp]
         public void TestFixture()
         {
-            UseRealHttp();
+            // Offline stand-in for the metadata of "My Family Pies" (site 77), so these unit tests
+            // don't depend on the metadata API being reachable.
+            var series = new Series
+            {
+                TvdbId = 77,
+                Title = "My Family Pies",
+                CleanTitle = "myfamilypies",
+                TitleSlug = "my-family-pies",
+                Seasons = new List<Season>(),
+                Images = new List<MediaCover.MediaCover>()
+            };
 
-            _myFamilyPies = Mocker.Resolve<SkyHookProxy>().GetSeriesInfo(77); // My Family Pies
+            var episodes = new List<Episode>();
+            var firstAirDate = new DateTime(2016, 1, 4, 0, 0, 0, DateTimeKind.Utc);
 
-            // Remove specials.
-            _myFamilyPies.Item2.RemoveAll(v => v.SeasonNumber == 0);
+            for (var i = 0; i < 40; i++)
+            {
+                var airDate = firstAirDate.AddDays(i * 9);
+
+                episodes.Add(new Episode
+                {
+                    TvdbId = 770000 + i,
+                    ExternalId = $"mfp-{i}",
+                    SeasonNumber = airDate.Year,
+                    AbsoluteEpisodeNumber = i + 1,
+                    Title = $"My Family Pies Scene {i + 1}",
+                    Overview = $"Scene {i + 1}",
+                    AirDate = airDate.ToString(Episode.AIR_DATE_FORMAT),
+                    AirDateUtc = airDate,
+                    Runtime = 30,
+                    Ratings = new Ratings(),
+                    Images = new List<MediaCover.MediaCover>(),
+                    Actors = new List<Actor> { new Actor { Name = $"Performer {i % 7}", Character = $"Performer {i % 7}" } }
+                });
+            }
+
+            _myFamilyPies = new Tuple<Series, List<Episode>>(series, episodes);
         }
 
         private List<Episode> GetEpisodes()
