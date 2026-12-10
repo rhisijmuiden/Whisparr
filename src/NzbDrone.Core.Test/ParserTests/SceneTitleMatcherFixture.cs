@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using FluentAssertions;
 using NUnit.Framework;
 using NzbDrone.Core.Parser;
@@ -48,6 +49,60 @@ namespace NzbDrone.Core.Test.ParserTests
         public void should_fall_back_to_folder_name()
         {
             SceneTitleMatcher.FindBestMatch(_episodes, "video_0001", "BlackedRaw - Summer Heat Wave").Id.Should().Be(1);
+        }
+
+        [Test]
+        public void strict_should_not_match_one_word_title_that_is_a_small_part_of_the_name()
+        {
+            var episodes = new List<Episode> { new Episode { Id = 10, Title = "Amsterdam!", Actors = new List<Actor>() } };
+
+            SceneTitleMatcher.FindBestMatch(episodes, "Elvira C. a.k.a Leona Queen in Amsterdam").Id.Should().Be(10);
+            SceneTitleMatcher.FindBestMatchStrict(episodes, "Elvira C. a.k.a Leona Queen in Amsterdam", "[AMSTERDAM] Red Light Sex Trips - Olec and Alexa").Should().BeNull();
+        }
+
+        [Test]
+        public void strict_should_match_one_word_title_that_is_most_of_the_name()
+        {
+            var episodes = new List<Episode> { new Episode { Id = 10, Title = "Amsterdam!", Actors = new List<Actor>() } };
+
+            SceneTitleMatcher.FindBestMatchStrict(episodes, "Amsterdam 1080p").Id.Should().Be(10);
+        }
+
+        [Test]
+        public void strict_should_match_multi_word_titles()
+        {
+            SceneTitleMatcher.FindBestMatchStrict(_episodes, "Some.Site.Summer.Heat.Wave.Part.2.With.Ann.Smith.And.Friends.1080p").Id.Should().Be(2);
+        }
+
+        [Test]
+        public void should_return_tied_scenes_as_candidates()
+        {
+            var match = SceneTitleMatcher.Match(_episodes, false, "BlackedRaw.Double.Trouble.1080p");
+
+            match.Episode.Should().BeNull();
+            match.Candidates.Select(e => e.Id).Should().BeEquivalentTo(new[] { 5, 6 });
+        }
+
+        [Test]
+        public void should_pick_same_day_scene_by_performers()
+        {
+            var sameDay = new List<Episode>
+            {
+                new Episode { Id = 20, Title = "Kitchen Fun", Actors = new List<Actor> { new Actor { Name = "Maria Kazi" } } },
+                new Episode { Id = 21, Title = "Garden Fun", Actors = new List<Actor> { new Actor { Name = "Rose Carter" } } }
+            };
+
+            SceneTitleMatcher.FindByPerformers(sameDay, "teenytaboo.24.04.22.maria.kazi").Id.Should().Be(20);
+            SceneTitleMatcher.FindByPerformers(sameDay, "teenytaboo.24.04.22.someone.else").Should().BeNull();
+        }
+
+        [TestCase("[AMSTERDAM] Red Light Sex Trips - Olec and Alexa", "redlightsextrips")]
+        [TestCase("_Amateur_ zootje jongens op de wallen - redlight sex trips", "redlightsextrips")]
+        [TestCase("ShadySpa - Valerica Steele", "shadyspa")]
+        [TestCase("Kimholland.nl - Dit stelletje wil even laten zien wat ze in huis hebben", "kimholland")]
+        public void clean_folder_name_should_contain_site_clean_title(string folder, string siteCleanTitle)
+        {
+            folder.CleanSeriesTitle().Should().Contain(siteCleanTitle);
         }
     }
 }

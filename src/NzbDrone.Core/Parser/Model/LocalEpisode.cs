@@ -48,6 +48,11 @@ namespace NzbDrone.Core.Parser.Model
         public List<string> PossibleExtraFiles { get; set; }
         public string OsHash { get; set; }
 
+        /// <summary>
+        /// Scenes that fit this file equally well when no single scene could be picked, shown to the user to choose from.
+        /// </summary>
+        public List<Episode> CandidateEpisodes { get; set; } = new List<Episode>();
+
         public int SeasonNumber
         {
             get

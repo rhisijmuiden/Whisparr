@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using FizzWare.NBuilder;
+using FluentAssertions;
 using Moq;
 using NUnit.Framework;
 using NzbDrone.Common.Extensions;
@@ -157,6 +158,56 @@ namespace NzbDrone.Core.Test.MediaFiles.EpisodeImport.Aggregation.Aggregators
 
             Mocker.GetMock<IParsingService>()
                   .Verify(v => v.GetEpisodes(specialEpisodeInfo, _series, localEpisode.SceneSource, null), Times.Once());
+        }
+
+        private LocalEpisode GivenDatedFileWithoutDirectMatch(string fileName, List<Episode> siteEpisodes)
+        {
+            var fileEpisodeInfo = Parser.Parser.ParseTitle(fileName);
+
+            Mocker.GetMock<IParsingService>()
+                  .Setup(s => s.GetEpisodes(It.IsAny<ParsedEpisodeInfo>(), _series, It.IsAny<bool>(), null))
+                  .Returns(new List<Episode>());
+
+            Mocker.GetMock<IEpisodeService>()
+                  .Setup(s => s.GetEpisodeBySeries(_series.Id))
+                  .Returns(siteEpisodes);
+
+            return new LocalEpisode
+            {
+                FileEpisodeInfo = fileEpisodeInfo,
+                Path = $@"C:\Test\Unsorted\{fileName}.mp4".AsOsAgnostic(),
+                Series = _series
+            };
+        }
+
+        [Test]
+        public void should_pick_scene_by_performers_when_several_scenes_share_the_date()
+        {
+            var localEpisode = GivenDatedFileWithoutDirectMatch("teenytaboo.24.04.22.maria.kazi", new List<Episode>
+            {
+                new Episode { Id = 20, AirDate = "2024-04-22", Title = "Kitchen Fun Takes A Turn", Actors = new List<Actor> { new Actor { Name = "Maria Kazi" } } },
+                new Episode { Id = 21, AirDate = "2024-04-22", Title = "Garden Fun Takes A Turn", Actors = new List<Actor> { new Actor { Name = "Rose Carter" } } }
+            });
+
+            Subject.Aggregate(localEpisode, null);
+
+            localEpisode.Episodes.Should().ContainSingle().Which.Id.Should().Be(20);
+        }
+
+        [Test]
+        public void should_offer_same_day_scenes_as_candidates_when_nothing_decides()
+        {
+            var localEpisode = GivenDatedFileWithoutDirectMatch("teenytaboo.24.04.22.unknown.girl", new List<Episode>
+            {
+                new Episode { Id = 20, AirDate = "2024-04-22", Title = "Kitchen Fun Takes A Turn", Actors = new List<Actor> { new Actor { Name = "Maria Kazi" } } },
+                new Episode { Id = 21, AirDate = "2024-04-22", Title = "Garden Fun Takes A Turn", Actors = new List<Actor> { new Actor { Name = "Rose Carter" } } },
+                new Episode { Id = 22, AirDate = "2024-05-01", Title = "Another Day Entirely", Actors = new List<Actor>() }
+            });
+
+            Subject.Aggregate(localEpisode, null);
+
+            localEpisode.Episodes.Should().BeEmpty();
+            localEpisode.CandidateEpisodes.Select(e => e.Id).Should().BeEquivalentTo(new[] { 20, 21 });
         }
     }
 }
