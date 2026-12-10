@@ -2,11 +2,15 @@
 // Please do not change this file!
 interface CssExports {
   'customFormatTooltip': string;
+  'duplicate': string;
   'label': string;
   'languages': string;
   'quality': string;
   'relativePath': string;
   'reprocessing': string;
+  'scene': string;
+  'sceneDate': string;
+  'sceneTitle': string;
 }
 export const cssExports: CssExports;
 export default cssExports;

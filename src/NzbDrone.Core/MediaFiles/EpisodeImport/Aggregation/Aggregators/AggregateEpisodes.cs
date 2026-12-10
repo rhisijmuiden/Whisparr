@@ -122,33 +122,57 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Aggregation.Aggregators
 
             if (parsedEpisodes.Empty())
             {
-                return TryMatchByTitle(localEpisode);
+                return TryMatchByTitle(localEpisode, bestEpisodeInfoForEpisodes.AirDate);
             }
 
             return parsedEpisodes;
         }
 
-        private List<Episode> TryMatchByTitle(LocalEpisode localEpisode)
+        private List<Episode> TryMatchByTitle(LocalEpisode localEpisode, string airDate = null)
         {
+            localEpisode.CandidateEpisodes = new List<Episode>();
+
             if (localEpisode.Series == null || localEpisode.Path.IsNullOrWhiteSpace())
             {
                 return new List<Episode>();
             }
 
-            // Look through every year of the site instead of only the parsed one, file name first, then folder and download name.
-            var episodes = _episodeService.GetEpisodeBySeries(localEpisode.Series.Id);
-            var episode = SceneTitleMatcher.FindBestMatch(episodes,
+            var names = new[]
+            {
                 Path.GetFileNameWithoutExtension(localEpisode.Path),
                 Path.GetFileName(Path.GetDirectoryName(localEpisode.Path)),
-                localEpisode.DownloadItem?.Title);
+                localEpisode.DownloadItem?.Title
+            };
+
+            // Look through every year of the site instead of only the parsed one, file name first, then folder and download name.
+            var episodes = _episodeService.GetEpisodeBySeries(localEpisode.Series.Id);
+            var sameDay = airDate.IsNotNullOrWhiteSpace() ? episodes.Where(e => e.AirDate == airDate).ToList() : new List<Episode>();
+
+            // Several scenes on the date in the file name ("site.24.04.22.maria.kazi"): the performers named pick one.
+            var episode = sameDay.Count > 1 ? SceneTitleMatcher.FindByPerformers(sameDay, names) : null;
 
             if (episode != null)
             {
-                _logger.Debug("Matched '{0}' to scene '{1}' ({2}) by title", localEpisode.Path, episode.Title, episode.AirDate);
+                _logger.Debug("Matched '{0}' to scene '{1}' ({2}) by date and performers", localEpisode.Path, episode.Title, episode.AirDate);
             }
             else
             {
-                episode = TryMatchByStashDb(localEpisode, episodes);
+                var titleMatch = SceneTitleMatcher.Match(episodes, false, names);
+                episode = titleMatch.Episode;
+
+                if (episode != null)
+                {
+                    _logger.Debug("Matched '{0}' to scene '{1}' ({2}) by title", localEpisode.Path, episode.Title, episode.AirDate);
+                }
+                else
+                {
+                    episode = TryMatchByStashDb(localEpisode, episodes);
+
+                    if (episode == null)
+                    {
+                        localEpisode.CandidateEpisodes = titleMatch.Candidates.Any() ? titleMatch.Candidates : sameDay;
+                    }
+                }
             }
 
             if (episode == null)

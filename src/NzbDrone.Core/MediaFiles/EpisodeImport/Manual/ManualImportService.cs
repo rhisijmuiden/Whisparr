@@ -10,6 +10,7 @@ using NzbDrone.Core.CustomFormats;
 using NzbDrone.Core.Download;
 using NzbDrone.Core.Download.TrackedDownloads;
 using NzbDrone.Core.Languages;
+using NzbDrone.Core.Localization;
 using NzbDrone.Core.MediaFiles.EpisodeImport.Aggregation;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.Messaging.Events;
@@ -29,6 +30,12 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Manual
 
     public class ManualImportService : IExecute<ManualImportCommand>, IManualImportService
     {
+        // A site name found inside a longer folder or file name must be at least this long ("Tushy" at the start is fine,
+        // but a short name in the middle of an unrelated title matches far too much).
+        private const int MinimumSitePrefixLength = 4;
+        private const int MinimumSiteInfixLength = 8;
+        private const int MaximumCandidatesShown = 5;
+
         private readonly IDiskProvider _diskProvider;
         private readonly IParsingService _parsingService;
         private readonly IFindScenesByTitle _sceneTitleLookup;
@@ -43,6 +50,7 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Manual
         private readonly IMediaFileService _mediaFileService;
         private readonly ICustomFormatCalculationService _formatCalculator;
         private readonly IEventAggregator _eventAggregator;
+        private readonly ILocalizationService _localizationService;
         private readonly Logger _logger;
 
         public ManualImportService(IDiskProvider diskProvider,
@@ -59,6 +67,7 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Manual
                                    IMediaFileService mediaFileService,
                                    ICustomFormatCalculationService formatCalculator,
                                    IEventAggregator eventAggregator,
+                                   ILocalizationService localizationService,
                                    Logger logger)
         {
             _diskProvider = diskProvider;
@@ -75,6 +84,7 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Manual
             _mediaFileService = mediaFileService;
             _formatCalculator = formatCalculator;
             _eventAggregator = eventAggregator;
+            _localizationService = localizationService;
             _logger = logger;
         }
 
@@ -257,6 +267,12 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Manual
 
             if (series == null && !seriesId.HasValue && downloadId.IsNullOrWhiteSpace())
             {
+                // "[AMSTERDAM] Red Light Sex Trips - Olec and Alexa": the site's own name beats a scene title of another site.
+                series = FindSeriesByNameInPath(directoryInfo.Name);
+            }
+
+            if (series == null && !seriesId.HasValue && downloadId.IsNullOrWhiteSpace())
+            {
                 // Scene folders: a folder named after the scene, find its site through the scene title.
                 series = GetSeriesBySceneTitle(directoryInfo.Name);
             }
@@ -331,6 +347,11 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Manual
 
                 if (series == null)
                 {
+                    series = FindSeriesByNameInPath(Path.GetFileNameWithoutExtension(file), Path.GetFileName(Path.GetDirectoryName(file)));
+                }
+
+                if (series == null)
+                {
                     series = GetSeriesBySceneTitle(Path.GetFileNameWithoutExtension(file), Path.GetFileName(Path.GetDirectoryName(file)));
                 }
 
@@ -388,6 +409,84 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Manual
                 Size = _diskProvider.GetFileSize(file),
                 Rejections = new List<ImportRejection>()
             };
+        }
+
+        private Series FindSeriesByNameInPath(params string[] names)
+        {
+            foreach (var name in names.Where(n => n.IsNotNullOrWhiteSpace()))
+            {
+                var cleanName = name.CleanSeriesTitle();
+                var series = _seriesService.FindByTitleInexact(name);
+
+                if (series?.CleanTitle == null || cleanName.IsNullOrWhiteSpace())
+                {
+                    continue;
+                }
+
+                var position = cleanName.IndexOf(series.CleanTitle, StringComparison.Ordinal);
+
+                if ((position == 0 && series.CleanTitle.Length >= MinimumSitePrefixLength) ||
+                    (position > 0 && series.CleanTitle.Length >= MinimumSiteInfixLength))
+                {
+                    _logger.Debug("Found site '{0}' by its name in '{1}'", series.Title, name);
+                    return series;
+                }
+            }
+
+            return null;
+        }
+
+        private IEnumerable<ImportRejection> ExplainRejections(ImportDecision decision)
+        {
+            var localEpisode = decision.LocalEpisode;
+
+            foreach (var rejection in decision.Rejections)
+            {
+                if (rejection.Reason == ImportRejectionReason.UnknownSeries)
+                {
+                    yield return new ImportRejection(rejection.Reason, _localizationService.GetLocalizedString("ManualImportUnknownSite"), rejection.Type);
+                }
+                else if (rejection.Reason == ImportRejectionReason.InvalidSeasonOrEpisode && localEpisode.Series != null)
+                {
+                    var candidates = localEpisode.CandidateEpisodes ?? new List<Episode>();
+
+                    if (candidates.Any())
+                    {
+                        var scenes = string.Join(", ", candidates.Take(MaximumCandidatesShown).Select(FormatScene));
+
+                        if (candidates.Count > MaximumCandidatesShown)
+                        {
+                            scenes += $" (+{candidates.Count - MaximumCandidatesShown})";
+                        }
+
+                        yield return new ImportRejection(rejection.Reason,
+                            _localizationService.GetLocalizedString("ManualImportSceneAmbiguous", new Dictionary<string, object>
+                            {
+                                { "site", localEpisode.Series.Title },
+                                { "scenes", scenes }
+                            }),
+                            rejection.Type);
+                    }
+                    else
+                    {
+                        yield return new ImportRejection(rejection.Reason,
+                            _localizationService.GetLocalizedString("ManualImportSceneNotFound", new Dictionary<string, object>
+                            {
+                                { "site", localEpisode.Series.Title }
+                            }),
+                            rejection.Type);
+                    }
+                }
+                else
+                {
+                    yield return rejection;
+                }
+            }
+        }
+
+        private static string FormatScene(Episode episode)
+        {
+            return episode.AirDate.IsNotNullOrWhiteSpace() ? $"'{episode.Title}' ({episode.AirDate})" : $"'{episode.Title}'";
         }
 
         private Series GetSeriesBySceneTitle(params string[] candidates)
@@ -465,7 +564,7 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Manual
             item.Quality = decision.LocalEpisode.Quality;
             item.Languages = decision.LocalEpisode.Languages;
             item.Size = _diskProvider.GetFileSize(decision.LocalEpisode.Path);
-            item.Rejections = decision.Rejections;
+            item.Rejections = ExplainRejections(decision).ToList();
             item.IndexerFlags = (int)decision.LocalEpisode.IndexerFlags;
 
             if (decision.LocalEpisode.Series != null)

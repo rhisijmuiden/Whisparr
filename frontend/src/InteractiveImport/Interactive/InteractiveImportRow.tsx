@@ -66,6 +66,7 @@ interface InteractiveImportRowProps {
   customFormatScore?: number;
   indexerFlags: number;
   rejections: Rejection[];
+  duplicateOf?: string;
   columns: Column[];
   episodeFileId?: number;
   isReprocessing?: boolean;
@@ -91,6 +92,7 @@ function InteractiveImportRow(props: InteractiveImportRowProps) {
     customFormatScore,
     indexerFlags,
     rejections,
+    duplicateOf,
     isReprocessing,
     isSelected,
     modalTitle,
@@ -119,6 +121,7 @@ function InteractiveImportRow(props: InteractiveImportRowProps) {
     () => {
       if (
         allowSeriesChange &&
+        !duplicateOf &&
         series &&
         seasonNumber != null &&
         episodes.length &&
@@ -345,10 +348,18 @@ function InteractiveImportRow(props: InteractiveImportRowProps) {
 
   const episodeInfo = episodes.map((episode) => {
     return (
-      <div key={episode.id}>
-        {episode.releaseDate}
+      <div
+        key={episode.id}
+        className={styles.scene}
+        title={`${translate('InteractiveImportMatchedScene')}: ${
+          episode.title
+        }${episode.releaseDate ? ` (${episode.releaseDate})` : ''}`}
+      >
+        <span className={styles.sceneTitle}>{episode.title}</span>
 
-        {` - ${episode.title}`}
+        {episode.releaseDate ? (
+          <span className={styles.sceneDate}>{episode.releaseDate}</span>
+        ) : null}
       </div>
     );
   });
@@ -416,6 +427,13 @@ function InteractiveImportRow(props: InteractiveImportRowProps) {
         ) : (
           episodeInfo
         )}
+
+        {duplicateOf && episodes.length ? (
+          <div className={styles.duplicate}>
+            <Icon name={icons.WARNING} kind={kinds.WARNING} />
+            {translate('InteractiveImportSameSceneAs', { file: duplicateOf })}
+          </div>
+        ) : null}
       </TableRowCellButton>
 
       <TableRowCellButton

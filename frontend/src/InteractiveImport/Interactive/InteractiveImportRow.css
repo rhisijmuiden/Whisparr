@@ -27,3 +27,29 @@
 .customFormatTooltip {
   max-width: 250px;
 }
+
+.scene {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sceneTitle {
+  font-weight: 500;
+}
+
+.sceneDate {
+  color: var(--helpTextColor);
+  font-size: 12px;
+}
+
+.duplicate {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+
+  margin-top: 4px;
+  color: var(--warningColor);
+  font-size: 12px;
+  line-height: 1.4;
+}
