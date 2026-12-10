@@ -71,6 +71,12 @@ namespace NzbDrone.Core.Indexers
         public abstract Task<IList<ReleaseInfo>> FetchRecent();
         public abstract Task<IList<ReleaseInfo>> Fetch(SeasonSearchCriteria searchCriteria);
         public abstract Task<IList<ReleaseInfo>> Fetch(SingleEpisodeSearchCriteria searchCriteria);
+
+        public virtual Task<IList<ReleaseInfo>> Fetch(SiteRipSearchCriteria searchCriteria)
+        {
+            return Task.FromResult<IList<ReleaseInfo>>(System.Array.Empty<ReleaseInfo>());
+        }
+
         public abstract HttpRequest GetDownloadRequest(string link);
 
         protected virtual IList<ReleaseInfo> CleanupReleases(IEnumerable<ReleaseInfo> releases)

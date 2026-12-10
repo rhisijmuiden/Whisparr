@@ -151,8 +151,13 @@ namespace Whisparr.Api.V3.Indexers
 
         [HttpGet]
         [Produces("application/json")]
-        public async Task<List<ReleaseResource>> GetReleases(int? seriesId, int? episodeId, int? seasonNumber)
+        public async Task<List<ReleaseResource>> GetReleases(int? seriesId, int? episodeId, int? seasonNumber, bool siteRip = false)
         {
+            if (seriesId.HasValue && siteRip)
+            {
+                return await GetSiteRipReleases(seriesId.Value);
+            }
+
             if (episodeId.HasValue)
             {
                 return await GetEpisodeReleases(episodeId.Value);
@@ -202,6 +207,26 @@ namespace Whisparr.Api.V3.Indexers
             catch (Exception ex)
             {
                 _logger.Error(ex, "Season search failed: " + ex.Message);
+                throw new NzbDroneClientException(HttpStatusCode.InternalServerError, ex.Message);
+            }
+        }
+
+        private async Task<List<ReleaseResource>> GetSiteRipReleases(int seriesId)
+        {
+            try
+            {
+                var decisions = await _releaseSearchService.SiteRipSearch(seriesId, true, true);
+                var prioritizedDecisions = _prioritizeDownloadDecision.PrioritizeDecisions(decisions);
+
+                return MapDecisions(prioritizedDecisions);
+            }
+            catch (SearchFailedException ex)
+            {
+                throw new NzbDroneClientException(HttpStatusCode.BadRequest, ex.Message);
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ex, "Site rip search failed: " + ex.Message);
                 throw new NzbDroneClientException(HttpStatusCode.InternalServerError, ex.Message);
             }
         }

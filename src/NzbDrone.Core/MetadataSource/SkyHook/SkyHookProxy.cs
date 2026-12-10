@@ -122,15 +122,7 @@ namespace NzbDrone.Core.MetadataSource.SkyHook
                     }
                 }
 
-                var httpRequest = _requestBuilder.Create()
-                                                 .SetSegment("route", "site")
-                                                 .Resource("search")
-                                                 .AddQueryParam("q", title.ToLower().Trim())
-                                                 .Build();
-
-                var httpResponse = _httpClient.Get<List<ShowResource>>(httpRequest);
-
-                return httpResponse.Resource.SelectList(MapSearchResult);
+                return SearchWithVariants(title);
             }
             catch (HttpException ex)
             {
@@ -147,6 +139,71 @@ namespace NzbDrone.Core.MetadataSource.SkyHook
                 _logger.Warn(ex);
                 throw new SkyHookException("Search for '{0}' failed. Invalid response received from SkyHook.", ex, title);
             }
+        }
+
+        private List<Series> SearchWithVariants(string title)
+        {
+            var results = new List<ShowResource>();
+            var seen = new HashSet<int>();
+            var variants = SiteSearchNormalizer.GetQueryVariants(title);
+            var compactQuery = SiteSearchNormalizer.Compact(SiteSearchNormalizer.Clean(title));
+            HttpException firstError = null;
+
+            foreach (var variant in variants)
+            {
+                List<ShowResource> found;
+
+                try
+                {
+                    found = SearchSites(variant);
+                }
+                catch (HttpException ex)
+                {
+                    // Only fail the whole search when the primary query fails, extra variants are best effort.
+                    if (results.Count == 0 && firstError == null)
+                    {
+                        firstError = ex;
+                    }
+
+                    _logger.Debug(ex, "Site search for variant '{0}' failed", variant);
+                    continue;
+                }
+
+                foreach (var show in found.Where(s => s != null && seen.Add(s.ForeignId)))
+                {
+                    results.Add(show);
+                }
+
+                // Stop as soon as we have an exact (compact) hit, no need to hammer the API.
+                if (compactQuery.Length > 0 && results.Any(s => SiteSearchNormalizer.Compact(s.Title) == compactQuery))
+                {
+                    break;
+                }
+            }
+
+            if (results.Count == 0 && firstError != null)
+            {
+                throw firstError;
+            }
+
+            var comparer = new SearchSeriesComparer(SiteSearchNormalizer.Clean(title).IsNullOrWhiteSpace() ? title : SiteSearchNormalizer.Clean(title));
+
+            return results.Select(MapSearchResult)
+                          .OrderBy(s => s, comparer)
+                          .ToList();
+        }
+
+        private List<ShowResource> SearchSites(string query)
+        {
+            var httpRequest = _requestBuilder.Create()
+                                             .SetSegment("route", "site")
+                                             .Resource("search")
+                                             .AddQueryParam("q", query)
+                                             .Build();
+
+            var httpResponse = _httpClient.Get<List<ShowResource>>(httpRequest);
+
+            return httpResponse.Resource ?? new List<ShowResource>();
         }
 
         private Series MapSearchResult(ShowResource show)

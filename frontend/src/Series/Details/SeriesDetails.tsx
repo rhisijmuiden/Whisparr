@@ -35,6 +35,7 @@ import DeleteSeriesModal from 'Series/Delete/DeleteSeriesModal';
 import EditSeriesModal from 'Series/Edit/EditSeriesModal';
 import SeriesHistoryModal from 'Series/History/SeriesHistoryModal';
 import MonitoringOptionsModal from 'Series/MonitoringOptions/MonitoringOptionsModal';
+import SiteRipInteractiveSearchModal from 'Series/Search/SiteRipInteractiveSearchModal';
 import { Image, SeriesStatus, Statistics } from 'Series/Series';
 import SeriesGenres from 'Series/SeriesGenres';
 import SeriesPoster from 'Series/SeriesPoster';
@@ -240,6 +241,7 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
   }, [seriesId, allSeries]);
 
   const [isOrganizeModalOpen, setIsOrganizeModalOpen] = useState(false);
+  const [isSiteRipSearchOpen, setIsSiteRipSearchOpen] = useState(false);
   const [isManageEpisodesOpen, setIsManageEpisodesOpen] = useState(false);
   const [isEditSeriesModalOpen, setIsEditSeriesModalOpen] = useState(false);
   const [isDeleteSeriesModalOpen, setIsDeleteSeriesModalOpen] = useState(false);
@@ -266,6 +268,14 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
       series.useSceneNumbering
     );
   }, [series]);
+
+  const handleSiteRipSearchPress = useCallback(() => {
+    setIsSiteRipSearchOpen(true);
+  }, []);
+
+  const handleSiteRipSearchModalClose = useCallback(() => {
+    setIsSiteRipSearchOpen(false);
+  }, []);
 
   const handleOrganizePress = useCallback(() => {
     setIsOrganizeModalOpen(true);
@@ -493,6 +503,14 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
                 : translate('NoMonitoredEpisodes')
             }
             onPress={handleSearchPress}
+          />
+
+          <PageToolbarButton
+            label={translate('SearchSiteRips')}
+            iconName={icons.INTERACTIVE}
+            title={translate('SearchSiteRipsTooltip')}
+            isDisabled={!hasEpisodes}
+            onPress={handleSiteRipSearchPress}
           />
 
           <PageToolbarSeparator />
@@ -840,6 +858,13 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
             </Alert>
           ) : null}
         </div>
+
+        <SiteRipInteractiveSearchModal
+          isOpen={isSiteRipSearchOpen}
+          seriesId={seriesId}
+          title={title}
+          onModalClose={handleSiteRipSearchModalClose}
+        />
 
         <OrganizePreviewModal
           isOpen={isOrganizeModalOpen}

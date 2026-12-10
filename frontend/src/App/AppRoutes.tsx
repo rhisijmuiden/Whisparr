@@ -4,6 +4,7 @@ import Blocklist from 'Activity/Blocklist/Blocklist';
 import History from 'Activity/History/History';
 import Queue from 'Activity/Queue/Queue';
 import AddNewSeries from 'AddSeries/AddNewSeries/AddNewSeries';
+import BrowseSites from 'AddSeries/BrowseSites/BrowseSites';
 import ImportSeriesPage from 'AddSeries/ImportSeries/ImportSeriesPage';
 import CalendarPage from 'Calendar/CalendarPage';
 import NotFound from 'Components/NotFound';
@@ -65,6 +66,8 @@ function AppRoutes() {
       )}
 
       <Route path="/add/new" component={AddNewSeries} />
+
+      <Route path="/add/browse" component={BrowseSites} />
 
       <Route path="/add/import" component={ImportSeriesPage} />
 

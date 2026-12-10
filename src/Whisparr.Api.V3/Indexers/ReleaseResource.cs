@@ -47,6 +47,9 @@ namespace Whisparr.Api.V3.Indexers
         public string InfoUrl { get; set; }
         public bool EpisodeRequested { get; set; }
         public bool DownloadAllowed { get; set; }
+
+        // True when the release covers more than one scene (season packs and site rips), used by the "Season Pack" filter
+        public bool FullSeason { get; set; }
         public int ReleaseWeight { get; set; }
         public List<CustomFormatResource> CustomFormats { get; set; }
         public int CustomFormatScore { get; set; }
@@ -123,6 +126,7 @@ namespace Whisparr.Api.V3.Indexers
                 InfoUrl = releaseInfo.InfoUrl,
                 EpisodeRequested = remoteEpisode.EpisodeRequested,
                 DownloadAllowed = remoteEpisode.DownloadAllowed,
+                FullSeason = remoteEpisode.Episodes != null && remoteEpisode.Episodes.Count > 1,
 
                 // ReleaseWeight
                 CustomFormatScore = remoteEpisode.CustomFormatScore,

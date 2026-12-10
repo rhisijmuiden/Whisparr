@@ -59,6 +59,10 @@ namespace NzbDrone.Core.Configuration
         string CalendarWeekColumnHeader { get; set; }
 
         string ShortDateFormat { get; set; }
+
+        // Metadata Source
+        string TpdbApiKey { get; set; }
+
         string LongDateFormat { get; set; }
         string TimeFormat { get; set; }
         bool ShowRelativeDates { get; set; }

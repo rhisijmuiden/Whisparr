@@ -9,6 +9,9 @@
     "ApplyTagsHelpTextRemove": "Verwijderen: Verwijder de ingevoerde tags",
     "ApplyTagsHelpTextReplace": "Vervangen: Vervang de tags met de ingevoerde tags (vul geen tags in om alle tags te wissen)",
     "AutoAdd": "Automatisch Toevoegen",
+    "BrowseSites": "Sites bladeren",
+    "BrowseSitesPlaceholder": "Filter sites, bijv. Brazzers of Vixen",
+    "BrowseSitesSummary": "{total} sites, pagina {page} van {totalPages}",
     "Calendar": "Kalender",
     "Cancel": "Annuleer",
     "CountDownloadClientsSelected": "{count} download client(s) geselecteerd",
@@ -96,5 +99,16 @@
     "AuthForm": "Formulier (inlogpagina)",
     "Authentication": "Authenticatie",
     "AuthenticationMethodHelpText": "Gebruikersnaam en wachtwoord nodig voor toegang tot {appName}",
-    "AuthenticationRequiredWarning": "Om toegang zonder authenticatie te voorkomen vereist {appName} nu verificatie. Je kan dit optioneel uitschakelen voor lokale adressen."
+    "AuthenticationRequiredWarning": "Om toegang zonder authenticatie te voorkomen vereist {appName} nu verificatie. Je kan dit optioneel uitschakelen voor lokale adressen.",
+    "HideSitesInLibrary": "Sites die al in de bibliotheek staan verbergen",
+    "InLibrary": "In bibliotheek",
+    "MetadataSourceSettings": "Metadatabron-instellingen",
+    "Next": "Volgende",
+    "Previous": "Vorige",
+    "SearchSiteRips": "Zoek siterips",
+    "SearchSiteRipsTooltip": "Zoek bij indexers naar complete siterips en packs van deze site",
+    "SiteRipSearchHelpText": "Siterips worden gekoppeld aan alle scènes van deze site, bestanden worden los geïmporteerd",
+    "SiteRipSearchModalHeader": "Siterip zoeken - {title}",
+    "TpdbApiKey": "ThePornDB API-sleutel",
+    "TpdbApiKeyHelpText": "Persoonlijke API-token van ThePornDB, nodig om alle beschikbare sites te bladeren"
 }

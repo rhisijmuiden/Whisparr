@@ -333,5 +333,48 @@ namespace NzbDrone.Core.Test.DecisionEngineTests
 
             ExceptionVerification.ExpectedErrors(1);
         }
+
+        private SiteRipSearchCriteria GivenSiteRipCriteria()
+        {
+            return new SiteRipSearchCriteria
+            {
+                Series = new Series { Title = "Blacked Raw", TitleSlug = "blacked-raw" },
+                SceneTitles = new List<string> { "Blacked Raw", "blacked-raw" },
+                Episodes = new List<Episode> { new Episode { Id = 1 }, new Episode { Id = 2 }, new Episode { Id = 3 } }
+            };
+        }
+
+        [Test]
+        public void should_map_site_rip_to_all_episodes_of_site()
+        {
+            GivenSpecifications(_pass1);
+
+            var reports = new List<ReleaseInfo> { new ReleaseInfo { Title = "BlackedRaw.SiteRip.2015-2023.1080p" } };
+
+            var result = Subject.GetSearchDecision(reports, GivenSiteRipCriteria());
+
+            result.Should().HaveCount(1);
+            result.First().Approved.Should().BeTrue();
+            result.First().RemoteEpisode.Episodes.Should().HaveCount(3);
+            result.First().RemoteEpisode.Series.Title.Should().Be("Blacked Raw");
+
+            Mocker.GetMock<IParsingService>()
+                  .Verify(c => c.Map(It.IsAny<ParsedEpisodeInfo>(), It.IsAny<int>(), It.IsAny<SearchCriteriaBase>()), Times.Never());
+        }
+
+        [Test]
+        public void should_reject_site_rip_of_other_site()
+        {
+            GivenSpecifications(_pass1);
+
+            var reports = new List<ReleaseInfo> { new ReleaseInfo { Title = "Tushy.SiteRip.2015-2023.1080p" } };
+
+            var result = Subject.GetSearchDecision(reports, GivenSiteRipCriteria());
+
+            result.Should().HaveCount(1);
+            result.First().Approved.Should().BeFalse();
+            result.First().RemoteEpisode.Episodes.Should().BeEmpty();
+            _pass1.Verify(c => c.IsSatisfiedBy(It.IsAny<RemoteEpisode>(), It.IsAny<ReleaseDecisionInformation>()), Times.Never());
+        }
     }
 }
