@@ -4,11 +4,11 @@ using System.Linq;
 using System.Net;
 using Newtonsoft.Json.Linq;
 using NLog;
-using NzbDrone.Common.Cache;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Common.Http;
 using NzbDrone.Core.Configuration;
 using NzbDrone.Core.Exceptions;
+using NzbDrone.Core.MetadataSource.Cache;
 using NzbDrone.Core.Tv;
 
 namespace NzbDrone.Core.MetadataSource.Tpdb
@@ -60,19 +60,19 @@ namespace NzbDrone.Core.MetadataSource.Tpdb
         private readonly IHttpClient _httpClient;
         private readonly IConfigService _configService;
         private readonly ISeriesService _seriesService;
-        private readonly ICached<SiteBrowsePage> _cache;
+        private readonly IMetadataResponseCache _cache;
         private readonly Logger _logger;
 
         public TpdbSiteBrowser(IHttpClient httpClient,
                                IConfigService configService,
                                ISeriesService seriesService,
-                               ICacheManager cacheManager,
+                               IMetadataResponseCache cache,
                                Logger logger)
         {
             _httpClient = httpClient;
             _configService = configService;
             _seriesService = seriesService;
-            _cache = cacheManager.GetCache<SiteBrowsePage>(GetType());
+            _cache = cache;
             _logger = logger;
         }
 
@@ -89,9 +89,9 @@ namespace NzbDrone.Core.MetadataSource.Tpdb
             pageSize = Math.Clamp(pageSize, 1, MaxPageSize);
             term = term?.Trim() ?? string.Empty;
 
-            // Short cache so paging back and forth is instant, while the list still stays current.
-            var cacheKey = $"{term.ToLowerInvariant()}|{page}|{pageSize}";
-            var result = _cache.Get(cacheKey, () => Fetch(apiKey, term, page, pageSize), TimeSpan.FromMinutes(10));
+            // Cached so paging back and forth is instant, the lifetime is set under Settings > Metadata Source.
+            var cacheKey = $"{term}|{page}|{pageSize}";
+            var result = _cache.Get("tpdb-sites", cacheKey, () => Fetch(apiKey, term, page, pageSize));
 
             var libraryIds = _seriesService.AllSeriesTvdbIds().ToHashSet();
 

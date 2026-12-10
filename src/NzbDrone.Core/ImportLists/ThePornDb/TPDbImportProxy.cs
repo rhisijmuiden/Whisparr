@@ -6,6 +6,7 @@ using Newtonsoft.Json;
 using NLog;
 using NzbDrone.Common.Http;
 using NzbDrone.Core.Configuration;
+using NzbDrone.Core.MetadataSource.Cache;
 
 namespace NzbDrone.Core.ImportLists.TPDb
 {
@@ -19,25 +20,28 @@ namespace NzbDrone.Core.ImportLists.TPDb
     {
         private readonly IHttpClient _httpClient;
         private readonly IConfigFileProvider _configFileProvider;
+        private readonly IMetadataResponseCache _cache;
         private readonly Logger _logger;
 
-        public TPDbImportProxy(IHttpClient httpClient, IConfigFileProvider configFileProvider, Logger logger)
+        public TPDbImportProxy(IHttpClient httpClient, IConfigFileProvider configFileProvider, IMetadataResponseCache cache, Logger logger)
         {
             _httpClient = httpClient;
+            _cache = cache;
             _configFileProvider = configFileProvider;
             _logger = logger;
         }
 
         public List<PerformerScene> GetPerformer(TPDbPerformerSettings settings)
         {
-            return Execute<PerformerScene>(settings);
+            return _cache.Get("performer-scenes", settings.PerformerId, () => Execute<PerformerScene>(settings));
         }
 
         public ValidationFailure Test(TPDbPerformerSettings settings)
         {
             try
             {
-                GetPerformer(settings);
+                // Always ask the API itself when testing, a cached answer would hide a broken connection.
+                Execute<PerformerScene>(settings);
             }
             catch (HttpException ex)
             {
@@ -68,7 +72,7 @@ namespace NzbDrone.Core.ImportLists.TPDb
                 metadataUrl = "https://api.whisparr.com/v3/{route}";
             }
 
-            var url = metadataUrl.Replace("{route}", $"performer/{settings.PerformerId}/scenes");
+            var url = metadataUrl.Replace("{route}", $"performer/{System.Uri.EscapeDataString(settings.PerformerId?.Trim() ?? string.Empty)}/scenes");
             var request = new HttpRequestBuilder(url).Accept(HttpAccept.Json).Build();
             request.AllowAutoRedirect = true;
             var response = _httpClient.Get(request);

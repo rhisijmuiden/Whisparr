@@ -13,6 +13,9 @@ namespace NzbDrone.Core.MediaFiles
         List<EpisodeFile> GetFilesWithoutMediaInfo();
         List<EpisodeFile> GetFilesWithRelativePath(int seriesId, string relativePath);
         void DeleteForSeries(List<int> seriesIds);
+        List<EpisodeFile> GetFilesByOsHash(string osHash);
+        List<EpisodeFile> GetFilesWithoutOsHash(int limit);
+        List<EpisodeFile> GetFilesWithDuplicateOsHash();
     }
 
     public class MediaFileRepository : BasicRepository<EpisodeFile>, IMediaFileRepository
@@ -51,6 +54,25 @@ namespace NzbDrone.Core.MediaFiles
         public void DeleteForSeries(List<int> seriesIds)
         {
             Delete(x => seriesIds.Contains(x.SeriesId));
+        }
+
+        public List<EpisodeFile> GetFilesByOsHash(string osHash)
+        {
+            return Query(c => c.OsHash == osHash).ToList();
+        }
+
+        public List<EpisodeFile> GetFilesWithoutOsHash(int limit)
+        {
+            return Query(Builder().Where<EpisodeFile>(c => c.OsHash == null)
+                                  .OrderBy($"\"{_table}\".\"Id\" ASC LIMIT {limit}")).ToList();
+        }
+
+        public List<EpisodeFile> GetFilesWithDuplicateOsHash()
+        {
+            // Only pull the rows that share a hash with another file, the library can hold tens of thousands of files.
+            var builder = Builder().Where($"\"{_table}\".\"OsHash\" IN (SELECT \"OsHash\" FROM \"{_table}\" WHERE \"OsHash\" IS NOT NULL AND \"OsHash\" != '' GROUP BY \"OsHash\" HAVING COUNT(*) > 1)");
+
+            return Query(builder).ToList();
         }
     }
 }
