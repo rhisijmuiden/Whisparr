@@ -60,6 +60,8 @@ function FileBrowserModalContent({
     path: currentPath,
     allowFoldersWithoutTrailingSlashes: true,
     includeFiles,
+    // An empty path lists the drives (Windows) or / so there is a starting point
+    fetchEmptyPath: true,
   });
 
   const { directories, files, parent, paths } = data;
