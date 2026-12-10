@@ -120,9 +120,9 @@ namespace NzbDrone.Core.MetadataSource.StashDb
 
         private JObject Execute(string url, string apiKey, string query, object variables)
         {
-            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+            if (!IsAllowedUrl(url, out var uri))
             {
-                throw new StashDbException("The StashDB URL is not valid.");
+                throw new StashDbException("The StashDB URL must use https (plain http only for a local stash-box).");
             }
 
             var request = new HttpRequestBuilder(uri.ToString())
@@ -134,6 +134,7 @@ namespace NzbDrone.Core.MetadataSource.StashDb
             request.Headers.ContentType = "application/json";
             request.SetContent(JsonConvert.SerializeObject(new { query, variables }));
             request.SuppressHttpError = true;
+            request.AllowAutoRedirect = false;
             request.RequestTimeout = TimeSpan.FromSeconds(20);
 
             HttpResponse response;
@@ -182,6 +183,46 @@ namespace NzbDrone.Core.MetadataSource.StashDb
             }
 
             return root["data"] as JObject;
+        }
+
+        public static bool IsAllowedUrl(string url, out Uri uri)
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out uri))
+            {
+                return false;
+            }
+
+            if (uri.Scheme == Uri.UriSchemeHttps)
+            {
+                return true;
+            }
+
+            if (uri.Scheme != Uri.UriSchemeHttp)
+            {
+                return false;
+            }
+
+            // The API key travels in a header, so plain http is only fine on the local network.
+            if (uri.IsLoopback || uri.Host.EndsWith(".local", StringComparison.OrdinalIgnoreCase) || !uri.Host.Contains('.'))
+            {
+                return true;
+            }
+
+            return System.Net.IPAddress.TryParse(uri.Host, out var ip) && IsPrivate(ip);
+        }
+
+        private static bool IsPrivate(System.Net.IPAddress ip)
+        {
+            if (System.Net.IPAddress.IsLoopback(ip) || ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || ip.IsIPv6UniqueLocal)
+            {
+                return true;
+            }
+
+            var bytes = ip.MapToIPv4().GetAddressBytes();
+
+            return bytes[0] == 10 ||
+                   (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) ||
+                   (bytes[0] == 192 && bytes[1] == 168);
         }
 
         public static StashDbScene Map(JObject scene)

@@ -32,9 +32,9 @@ namespace Whisparr.Api.V3.Config
             resource.StashDbUrl = resource.StashDbUrl.IsNullOrWhiteSpace() ? "https://stashdb.org/graphql" : resource.StashDbUrl.Trim();
             resource.MetadataCacheMinutes = Math.Clamp(resource.MetadataCacheMinutes, 0, 7 * 24 * 60);
 
-            if (!IsHttpUrl(resource.StashDbUrl))
+            if (!StashDbProxy.IsAllowedUrl(resource.StashDbUrl, out _))
             {
-                throw new BadRequestException("The StashDB URL must start with https:// or http://");
+                throw new BadRequestException("The StashDB URL must use https (plain http only for a local stash-box)");
             }
 
             var result = base.SaveConfig(resource);
@@ -49,9 +49,9 @@ namespace Whisparr.Api.V3.Config
         [Consumes("application/json")]
         public IActionResult TestStashDb([FromBody] StashDbTestResource resource)
         {
-            if (resource.Url.IsNotNullOrWhiteSpace() && !IsHttpUrl(resource.Url))
+            if (resource.Url.IsNotNullOrWhiteSpace() && !StashDbProxy.IsAllowedUrl(resource.Url.Trim(), out _))
             {
-                throw new BadRequestException("The StashDB URL must start with https:// or http://");
+                throw new BadRequestException("The StashDB URL must use https (plain http only for a local stash-box)");
             }
 
             try
@@ -84,11 +84,6 @@ namespace Whisparr.Api.V3.Config
         protected override MetadataSourceConfigResource ToResource(IConfigService model)
         {
             return MetadataSourceConfigResourceMapper.ToResource(model);
-        }
-
-        private static bool IsHttpUrl(string value)
-        {
-            return Uri.TryCreate(value, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
         }
     }
 

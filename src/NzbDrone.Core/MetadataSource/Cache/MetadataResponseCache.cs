@@ -92,7 +92,13 @@ namespace NzbDrone.Core.MetadataSource.Cache
 
         public void Invalidate(string area, string key)
         {
-            _entries.TryRemove(BuildKey(area, key), out _);
+            Remove(BuildKey(area, key));
+        }
+
+        private void Remove(string cacheKey)
+        {
+            _entries.TryRemove(cacheKey, out _);
+            _locks.TryRemove(cacheKey, out _);
         }
 
         public void Clear()
@@ -134,7 +140,7 @@ namespace NzbDrone.Core.MetadataSource.Cache
 
             if (entry.Expires <= DateTime.UtcNow)
             {
-                _entries.TryRemove(cacheKey, out _);
+                Remove(cacheKey);
                 return false;
             }
 
@@ -145,7 +151,7 @@ namespace NzbDrone.Core.MetadataSource.Cache
 
         private void EvictIfFull()
         {
-            if (_entries.Count < MaxEntries)
+            if (_entries.Count < MaxEntries && _locks.Count < MaxEntries * 2)
             {
                 return;
             }
@@ -154,7 +160,13 @@ namespace NzbDrone.Core.MetadataSource.Cache
 
             foreach (var expired in _entries.Where(e => e.Value.Expires <= now).Select(e => e.Key).ToList())
             {
-                _entries.TryRemove(expired, out _);
+                Remove(expired);
+            }
+
+            // Lock objects of keys that never got a value (failed calls) are dropped too, so the map cannot grow forever.
+            foreach (var orphan in _locks.Keys.Where(k => !_entries.ContainsKey(k)).ToList())
+            {
+                _locks.TryRemove(orphan, out _);
             }
 
             if (_entries.Count < MaxEntries)
@@ -165,8 +177,7 @@ namespace NzbDrone.Core.MetadataSource.Cache
             // Still full: drop the oldest quarter (the ones closest to expiring).
             foreach (var oldest in _entries.OrderBy(e => e.Value.Expires).Take(MaxEntries / 4).Select(e => e.Key).ToList())
             {
-                _entries.TryRemove(oldest, out _);
-                _locks.TryRemove(oldest, out _);
+                Remove(oldest);
             }
         }
 
@@ -179,7 +190,16 @@ namespace NzbDrone.Core.MetadataSource.Cache
 
         private static string BuildKey(string area, string key)
         {
-            return $"{area}:{key?.Trim().ToLowerInvariant()}";
+            var normalized = key?.Trim().ToLowerInvariant() ?? string.Empty;
+
+            // Search terms come from users, keep keys short so a huge term cannot bloat memory.
+            if (normalized.Length > 200)
+            {
+                var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(normalized));
+                normalized = Convert.ToHexString(hash);
+            }
+
+            return $"{area}:{normalized}";
         }
 
         private sealed class Entry

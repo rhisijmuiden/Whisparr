@@ -11,6 +11,8 @@ using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.MetadataSource.Cache;
 using NzbDrone.Core.MetadataSource.Tpdb;
+using NzbDrone.Core.Profiles.Qualities;
+using NzbDrone.Core.RootFolders;
 using NzbDrone.Core.Tv;
 
 namespace NzbDrone.Core.ImportLists.TPDb
@@ -74,6 +76,8 @@ namespace NzbDrone.Core.ImportLists.TPDb
         private readonly IConfigService _configService;
         private readonly IMetadataResponseCache _cache;
         private readonly IManageCommandQueue _commandQueueManager;
+        private readonly IRootFolderService _rootFolderService;
+        private readonly IQualityProfileService _qualityProfileService;
         private readonly Logger _logger;
 
         public PerformerFollowService(IImportListFactory importListFactory,
@@ -82,6 +86,8 @@ namespace NzbDrone.Core.ImportLists.TPDb
                                       IConfigService configService,
                                       IMetadataResponseCache cache,
                                       IManageCommandQueue commandQueueManager,
+                                      IRootFolderService rootFolderService,
+                                      IQualityProfileService qualityProfileService,
                                       Logger logger)
         {
             _importListFactory = importListFactory;
@@ -90,6 +96,8 @@ namespace NzbDrone.Core.ImportLists.TPDb
             _configService = configService;
             _cache = cache;
             _commandQueueManager = commandQueueManager;
+            _rootFolderService = rootFolderService;
+            _qualityProfileService = qualityProfileService;
             _logger = logger;
         }
 
@@ -166,6 +174,16 @@ namespace NzbDrone.Core.ImportLists.TPDb
                 throw new NzbDroneClientException(HttpStatusCode.BadRequest, "Choose a root folder and a quality profile.");
             }
 
+            if (!_rootFolderService.All().Any(r => r.Path.PathEquals(request.RootFolderPath.Trim())))
+            {
+                throw new NzbDroneClientException(HttpStatusCode.BadRequest, "The root folder does not exist in Whisparr.");
+            }
+
+            if (!_qualityProfileService.Exists(request.QualityProfileId))
+            {
+                throw new NzbDroneClientException(HttpStatusCode.BadRequest, "The quality profile does not exist.");
+            }
+
             var existing = GetFollowedDefinitions().FirstOrDefault(d => string.Equals(((TPDbPerformerSettings)d.Settings).PerformerId?.Trim(), performerId, StringComparison.OrdinalIgnoreCase));
 
             if (existing != null)
@@ -229,6 +247,11 @@ namespace NzbDrone.Core.ImportLists.TPDb
         {
             if (id.HasValue)
             {
+                if (GetFollowedDefinitions().All(d => d.Id != id.Value))
+                {
+                    throw new NzbDroneClientException(HttpStatusCode.NotFound, "Followed performer not found.");
+                }
+
                 _commandQueueManager.Push(new ImportListSyncCommand(id.Value));
                 return;
             }

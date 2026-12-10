@@ -30,6 +30,13 @@ namespace Whisparr.Api.V3.Duplicates
             var series = _seriesService.GetSeries(groups.SelectMany(g => g.Files).Select(f => f.SeriesId).Distinct())
                                        .ToDictionary(s => s.Id);
 
+            // One query for all involved sites instead of one per file.
+            var fileIds = groups.SelectMany(g => g.Files).Select(f => f.Id).ToHashSet();
+            var episodesByFile = _episodeService.GetEpisodesBySeries(series.Keys.ToList())
+                                                .Where(e => fileIds.Contains(e.EpisodeFileId))
+                                                .GroupBy(e => e.EpisodeFileId)
+                                                .ToDictionary(g => g.Key, g => g.ToList());
+
             return groups.Select(g => new DuplicateGroupResource
             {
                 OsHash = g.OsHash,
@@ -49,7 +56,7 @@ namespace Whisparr.Api.V3.Duplicates
                         Size = f.Size,
                         DateAdded = f.DateAdded,
                         Quality = f.Quality?.Quality?.Name,
-                        Episodes = _episodeService.GetEpisodesByFileId(f.Id)
+                        Episodes = episodesByFile.GetValueOrDefault(f.Id, new List<NzbDrone.Core.Tv.Episode>())
                                                   .Select(e => new DuplicateEpisodeResource { Id = e.Id, Title = e.Title, AirDate = e.AirDate })
                                                   .ToList()
                     };

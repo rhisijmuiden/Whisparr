@@ -19,3 +19,4 @@ export const RESET_QUALITY_DEFINITIONS = 'ResetQualityDefinitions';
 export const RSS_SYNC = 'RssSync';
 export const SEASON_SEARCH = 'SeasonSearch';
 export const SERIES_SEARCH = 'SeriesSearch';
+export const COMPUTE_VIDEO_HASHES = 'ComputeVideoHashes';

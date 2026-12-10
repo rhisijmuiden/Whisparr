@@ -9,6 +9,8 @@ import ImportSeriesPage from 'AddSeries/ImportSeries/ImportSeriesPage';
 import CalendarPage from 'Calendar/CalendarPage';
 import NotFound from 'Components/NotFound';
 import Switch from 'Components/Router/Switch';
+import Duplicates from 'Duplicates/Duplicates';
+import FollowedPerformers from 'Performers/FollowedPerformers';
 import SeriesDetailsPage from 'Series/Details/SeriesDetailsPage';
 import SeriesIndex from 'Series/Index/SeriesIndex';
 import CustomFormatSettingsPage from 'Settings/CustomFormats/CustomFormatSettingsPage';
@@ -27,6 +29,7 @@ import TagSettings from 'Settings/Tags/TagSettings';
 import UISettings from 'Settings/UI/UISettings';
 import Backups from 'System/Backup/Backups';
 import LogsTable from 'System/Events/LogsTable';
+import HealthDashboard from 'System/HealthDashboard/HealthDashboard';
 import Logs from 'System/Logs/Logs';
 import Status from 'System/Status/Status';
 import Tasks from 'System/Tasks/Tasks';
@@ -68,6 +71,10 @@ function AppRoutes() {
       <Route path="/add/new" component={AddNewSeries} />
 
       <Route path="/add/browse" component={BrowseSites} />
+
+      <Route path="/performers" component={FollowedPerformers} />
+
+      <Route path="/duplicates" component={Duplicates} />
 
       <Route path="/add/import" component={ImportSeriesPage} />
 
@@ -162,6 +169,8 @@ function AppRoutes() {
       */}
 
       <Route path="/system/status" component={Status} />
+
+      <Route path="/system/dashboard" component={HealthDashboard} />
 
       <Route path="/system/tasks" component={Tasks} />
 

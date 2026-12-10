@@ -63,6 +63,14 @@ const LINKS: SidebarItem[] = [
         title: () => translate('LibraryImport'),
         to: '/add/import',
       },
+      {
+        title: () => translate('FollowedPerformers'),
+        to: '/performers',
+      },
+      {
+        title: () => translate('Duplicates'),
+        to: '/duplicates',
+      },
     ],
   },
 
@@ -186,6 +194,10 @@ const LINKS: SidebarItem[] = [
     title: () => translate('System'),
     to: '/system/status',
     children: [
+      {
+        title: () => translate('HealthDashboard'),
+        to: '/system/dashboard',
+      },
       {
         title: () => translate('Status'),
         to: '/system/status',
