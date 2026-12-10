@@ -84,31 +84,24 @@ stamp_version() {
 }
 
 build() {
-    local posix_rids=()
-    local windows_rids=()
-
-    for rid in $RUNTIMES; do
-        if [[ "$rid" == win-* ]]; then windows_rids+=("$rid"); else posix_rids+=("$rid"); fi
-    done
-
     stamp_version
     rm -rf _output
 
-    if [[ ${#posix_rids[@]} -gt 0 ]]; then
-        local list
-        list="$(IFS=';'; echo "${posix_rids[*]}")"
-        echo "Publishing backend for $list"
-        dotnet msbuild -restore src/Whisparr.sln -p:SelfContained=True -p:Configuration=Release \
-            -p:Platform=Posix "-p:RuntimeIdentifiers=$list" -t:PublishAllRids -v:m -nologo
-    fi
+    # One runtime per msbuild call: a RuntimeIdentifiers list makes restore treat the
+    # whole list as a single (unknown) runtime.
+    for rid in $RUNTIMES; do
+        local platform="Posix"
+        local extra=""
 
-    if [[ ${#windows_rids[@]} -gt 0 ]]; then
-        local list
-        list="$(IFS=';'; echo "${windows_rids[*]}")"
-        echo "Publishing backend for $list"
+        if [[ "$rid" == win-* ]]; then
+            platform="Windows"
+            extra="-p:EnableWindowsTargeting=true"
+        fi
+
+        echo "Publishing backend for $rid"
         dotnet msbuild -restore src/Whisparr.sln -p:SelfContained=True -p:Configuration=Release \
-            -p:Platform=Windows -p:EnableWindowsTargeting=true "-p:RuntimeIdentifiers=$list" -t:PublishAllRids -v:m -nologo
-    fi
+            -p:Platform=$platform $extra "-p:RuntimeIdentifiers=$rid" -t:PublishAllRids -v:m -nologo
+    done
 
     echo "Building UI"
     yarn install --frozen-lockfile --network-timeout 120000
@@ -145,7 +138,7 @@ package() {
         makensis -V2 -DVERSION="$VERSION" -DRUNTIME=win-x64 \
             -DSOURCE="$ROOT/_artifacts/win-x64/$FRAMEWORK/Whisparr" \
             -DOUTFILE="$ROOT/$OUT/Whisparr.$VERSION.win-x64-installer.exe" \
-            -DICON="$ROOT/distribution/windows/setup/inno/Whisparr.ico" \
+            -DICON="$ROOT/src/NzbDrone.Host/Whisparr.ico" \
             distribution/windows/setup/whisparr.nsi || echo "Installer build failed, continuing without it"
     fi
 
