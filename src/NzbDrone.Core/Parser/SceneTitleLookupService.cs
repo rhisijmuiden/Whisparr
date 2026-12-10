@@ -41,7 +41,7 @@ namespace NzbDrone.Core.Parser
 
             // An import folder with many scene folders asks this once per folder/file, so keep the library in memory briefly.
             var episodes = _cache.Get("all", LoadAllEpisodes, TimeSpan.FromMinutes(5));
-            var episode = SceneTitleMatcher.FindBestMatch(episodes, candidates);
+            var episode = SceneTitleMatcher.FindBestMatchStrict(episodes, candidates);
 
             if (episode != null)
             {

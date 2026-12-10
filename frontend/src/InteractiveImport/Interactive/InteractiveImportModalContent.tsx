@@ -100,7 +100,7 @@ const COLUMNS = [
   },
   {
     name: 'episodes',
-    label: () => translate('Releases'),
+    label: () => translate('Scene'),
     isVisible: true,
   },
   {
@@ -265,6 +265,40 @@ function InteractiveImportModalContent(
   const [showOnlyUnmatched, setShowOnlyUnmatched] = useState(false);
   const { isDeleting, deleteError } = useSelector(episodeFilesInfoSelector);
   const importMode = useSelector(importModeSelector);
+
+  // Files matched to the same scene: the biggest file keeps the match, the others are
+  // flagged and not selected automatically, so a whole folder can be imported in one go.
+  const duplicateOf = useMemo(() => {
+    const filesByEpisode = new Map<number, typeof items>();
+
+    items.forEach((item) => {
+      (item.episodes ?? []).forEach((episode) => {
+        const group = filesByEpisode.get(episode.id) ?? [];
+        group.push(item);
+        filesByEpisode.set(episode.id, group);
+      });
+    });
+
+    const result: Record<number, string> = {};
+
+    filesByEpisode.forEach((group) => {
+      if (group.length < 2) {
+        return;
+      }
+
+      const preferred = group.reduce((best, item) =>
+        item.size > best.size ? item : best
+      );
+
+      group.forEach((item) => {
+        if (item.id !== preferred.id && !result[item.id]) {
+          result[item.id] = preferred.relativePath;
+        }
+      });
+    });
+
+    return result;
+  }, [items]);
 
   const [invalidRowsSelected, setInvalidRowsSelected] = useState<number[]>([]);
   const [
@@ -507,8 +541,8 @@ function InteractiveImportModalContent(
       return;
     }
 
-    const seenEpisodeIds = new Set<number>();
-    let hasDuplicateEpisodes = false;
+    const seenEpisodes = new Map<number, string>();
+    let duplicateMessage: string | null = null;
 
     items.forEach((item) => {
       const isSelected = selectedIds.indexOf(item.id) > -1;
@@ -560,16 +594,19 @@ function InteractiveImportModalContent(
           return;
         }
 
-        if (!hasDuplicateEpisodes) {
+        if (!duplicateMessage) {
           for (const episode of episodes) {
-            const hasAlreadySeen = seenEpisodeIds.has(episode.id);
+            const otherFile = seenEpisodes.get(episode.id);
 
-            seenEpisodeIds.add(episode.id);
-
-            if (hasAlreadySeen) {
-              hasDuplicateEpisodes = true;
+            if (otherFile) {
+              duplicateMessage = translate('InteractiveImportDuplicateScene', {
+                scene: `'${episode.title}'`,
+                files: `${otherFile}, ${item.relativePath}`,
+              });
               return;
             }
+
+            seenEpisodes.set(episode.id, item.relativePath);
           }
         }
 
@@ -606,10 +643,8 @@ function InteractiveImportModalContent(
       }
     });
 
-    if (hasDuplicateEpisodes) {
-      setInteractiveImportErrorMessage(
-        translate('InteractiveImportDuplicateEpisodes')
-      );
+    if (duplicateMessage) {
+      setInteractiveImportErrorMessage(duplicateMessage);
 
       return;
     }
@@ -916,6 +951,7 @@ function InteractiveImportModalContent(
                   key={item.id}
                   isSelected={selectedState[item.id]}
                   {...item}
+                  duplicateOf={duplicateOf[item.id]}
                   allowSeriesChange={allowSeriesChange}
                   columns={columns}
                   modalTitle={modalTitle}
