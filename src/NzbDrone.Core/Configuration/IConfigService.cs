@@ -62,6 +62,10 @@ namespace NzbDrone.Core.Configuration
 
         // Metadata Source
         string TpdbApiKey { get; set; }
+        string StashDbApiKey { get; set; }
+        string StashDbUrl { get; set; }
+        int MetadataCacheMinutes { get; set; }
+        bool RejectDuplicateVideos { get; set; }
 
         string LongDateFormat { get; set; }
         string TimeFormat { get; set; }

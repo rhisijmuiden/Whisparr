@@ -12,6 +12,8 @@ using NzbDrone.Core.MediaFiles.Events;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.MetadataSource;
+using NzbDrone.Core.MetadataSource.Cache;
+using NzbDrone.Core.MetadataSource.SkyHook;
 using NzbDrone.Core.Tv.Commands;
 using NzbDrone.Core.Tv.Events;
 
@@ -27,6 +29,7 @@ namespace NzbDrone.Core.Tv
         private readonly ICheckIfSeriesShouldBeRefreshed _checkIfSeriesShouldBeRefreshed;
         private readonly IConfigService _configService;
         private readonly ICommandResultReporter _commandResultReporter;
+        private readonly IMetadataResponseCache _metadataCache;
         private readonly Logger _logger;
 
         public RefreshSeriesService(IProvideSeriesInfo seriesInfo,
@@ -37,6 +40,7 @@ namespace NzbDrone.Core.Tv
                                     ICheckIfSeriesShouldBeRefreshed checkIfSeriesShouldBeRefreshed,
                                     IConfigService configService,
                                     ICommandResultReporter commandResultReporter,
+                                    IMetadataResponseCache metadataCache,
                                     Logger logger)
         {
             _seriesInfo = seriesInfo;
@@ -47,6 +51,7 @@ namespace NzbDrone.Core.Tv
             _checkIfSeriesShouldBeRefreshed = checkIfSeriesShouldBeRefreshed;
             _configService = configService;
             _commandResultReporter = commandResultReporter;
+            _metadataCache = metadataCache;
             _logger = logger;
         }
 
@@ -218,6 +223,12 @@ namespace NzbDrone.Core.Tv
                 {
                     var series = _seriesService.GetSeries(seriesId);
 
+                    // A refresh the user asked for must see the latest scenes, not a cached copy.
+                    if (trigger == CommandTrigger.Manual)
+                    {
+                        _metadataCache.Invalidate(SkyHookProxy.SiteCacheArea, series.TvdbId.ToString());
+                    }
+
                     try
                     {
                         series = RefreshSeriesInfo(seriesId);
@@ -255,6 +266,11 @@ namespace NzbDrone.Core.Tv
                     var seriesLocal = series;
                     if (trigger == CommandTrigger.Manual || _checkIfSeriesShouldBeRefreshed.ShouldRefresh(seriesLocal))
                     {
+                        if (trigger == CommandTrigger.Manual)
+                        {
+                            _metadataCache.Invalidate(SkyHookProxy.SiteCacheArea, seriesLocal.TvdbId.ToString());
+                        }
+
                         try
                         {
                             seriesLocal = RefreshSeriesInfo(seriesLocal.Id);

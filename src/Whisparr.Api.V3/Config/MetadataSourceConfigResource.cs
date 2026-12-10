@@ -6,6 +6,10 @@ namespace Whisparr.Api.V3.Config
     public class MetadataSourceConfigResource : RestResource
     {
         public string TpdbApiKey { get; set; }
+        public string StashDbApiKey { get; set; }
+        public string StashDbUrl { get; set; }
+        public int MetadataCacheMinutes { get; set; }
+        public bool RejectDuplicateVideos { get; set; }
     }
 
     public static class MetadataSourceConfigResourceMapper
@@ -14,7 +18,11 @@ namespace Whisparr.Api.V3.Config
         {
             return new MetadataSourceConfigResource
             {
-                TpdbApiKey = model.TpdbApiKey
+                TpdbApiKey = model.TpdbApiKey,
+                StashDbApiKey = model.StashDbApiKey,
+                StashDbUrl = model.StashDbUrl,
+                MetadataCacheMinutes = model.MetadataCacheMinutes,
+                RejectDuplicateVideos = model.RejectDuplicateVideos
             };
         }
     }

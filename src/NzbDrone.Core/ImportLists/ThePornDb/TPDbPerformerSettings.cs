@@ -39,6 +39,12 @@ namespace NzbDrone.Core.ImportLists.TPDb
         [FieldDefinition(1, Label = "Excluded Sites", Hidden = HiddenType.Hidden)]
         public IEnumerable<int> ExcludedSiteIds { get; set; }
 
+        [FieldDefinition(2, Label = "Performer Name", Hidden = HiddenType.Hidden)]
+        public string PerformerName { get; set; }
+
+        [FieldDefinition(3, Label = "Performer Image", Hidden = HiddenType.Hidden)]
+        public string PerformerImage { get; set; }
+
         public NzbDroneValidationResult Validate()
         {
             return new NzbDroneValidationResult(Validator.Validate(this));

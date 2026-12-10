@@ -1,0 +1,152 @@
+.hero {
+  display: flex;
+  align-items: center;
+
+  margin-bottom: 24px;
+  padding: 20px 24px;
+  border-radius: 16px;
+  box-shadow: 0 6px 20px var(--cardShadowColor);
+  color: #fff;
+  gap: 18px;
+}
+
+.heroOk {
+  background: linear-gradient(135deg, #1f8f5f, #27c281);
+}
+
+.heroWarning {
+  background: linear-gradient(135deg, #b7791f, #f0a83a);
+}
+
+.heroError {
+  background: linear-gradient(135deg, #a4262c, #e2525a);
+}
+
+.heroTitle {
+  font-weight: 700;
+  font-size: 22px;
+}
+
+.heroSubtitle {
+  font-size: 13px;
+  opacity: 0.9;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 20px;
+}
+
+.panel {
+  overflow: hidden;
+  border-radius: 14px;
+  background-color: var(--cardBackgroundColor);
+  box-shadow: 0 2px 8px var(--cardShadowColor);
+}
+
+.panelHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--borderColor);
+  font-weight: 600;
+  font-size: 16px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  padding: 12px 18px;
+}
+
+.row + .row {
+  border-top: 1px solid var(--borderColor);
+}
+
+.dot {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.ok {
+  background-color: var(--successColor);
+  box-shadow: 0 0 0 4px rgba(39, 194, 129, 0.15);
+}
+
+.warning {
+  background-color: var(--warningColor);
+  box-shadow: 0 0 0 4px rgba(240, 168, 58, 0.18);
+}
+
+.error {
+  background-color: var(--dangerColor);
+  box-shadow: 0 0 0 4px rgba(226, 82, 90, 0.18);
+}
+
+.disabled {
+  background-color: var(--disabledColor);
+}
+
+.rowMain {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.rowTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.rowSub {
+  margin-top: 2px;
+  color: var(--helpTextColor);
+  font-size: 12px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+
+  margin-top: 6px;
+}
+
+.bar {
+  overflow: hidden;
+  margin-top: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background-color: var(--borderColor);
+}
+
+.barFill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 400ms ease;
+}
+
+.rowSide {
+  flex: 0 0 auto;
+  color: var(--helpTextColor);
+  text-align: right;
+  font-size: 12px;
+}
+
+.empty {
+  padding: 18px;
+  color: var(--helpTextColor);
+}
+
+.fullWidth {
+  grid-column: 1 / -1;
+}

@@ -315,6 +315,34 @@ namespace NzbDrone.Core.Configuration
             set { SetValue("TpdbApiKey", value); }
         }
 
+        public string StashDbApiKey
+        {
+            get { return GetValue("StashDbApiKey", string.Empty); }
+
+            set { SetValue("StashDbApiKey", value); }
+        }
+
+        public string StashDbUrl
+        {
+            get { return GetValue("StashDbUrl", "https://stashdb.org/graphql"); }
+
+            set { SetValue("StashDbUrl", value); }
+        }
+
+        public int MetadataCacheMinutes
+        {
+            get { return GetValueInt("MetadataCacheMinutes", 60); }
+
+            set { SetValue("MetadataCacheMinutes", value); }
+        }
+
+        public bool RejectDuplicateVideos
+        {
+            get { return GetValueBoolean("RejectDuplicateVideos", true); }
+
+            set { SetValue("RejectDuplicateVideos", value); }
+        }
+
         public string ShortDateFormat
         {
             get { return GetValue("ShortDateFormat", "MMM D YYYY"); }

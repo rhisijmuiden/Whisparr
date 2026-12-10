@@ -4,10 +4,12 @@ using NLog;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Common.Instrumentation.Extensions;
 using NzbDrone.Core.ImportLists.Exclusions;
+using NzbDrone.Core.IndexerSearch;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.MetadataSource;
 using NzbDrone.Core.Parser.Model;
 using NzbDrone.Core.Tv;
+using NzbDrone.Core.Tv.Commands;
 
 namespace NzbDrone.Core.ImportLists
 {
@@ -20,6 +22,7 @@ namespace NzbDrone.Core.ImportLists
         private readonly ISeriesService _seriesService;
         private readonly IEpisodeService _episodeService;
         private readonly IAddSeriesService _addSeriesService;
+        private readonly IManageCommandQueue _commandQueueManager;
         private readonly Logger _logger;
 
         public ImportListSyncService(IImportListFactory importListFactory,
@@ -29,6 +32,7 @@ namespace NzbDrone.Core.ImportLists
                               ISeriesService seriesService,
                               IEpisodeService episodeService,
                               IAddSeriesService addSeriesService,
+                              IManageCommandQueue commandQueueManager,
                               Logger logger)
         {
             _importListFactory = importListFactory;
@@ -38,6 +42,7 @@ namespace NzbDrone.Core.ImportLists
             _seriesService = seriesService;
             _episodeService = episodeService;
             _addSeriesService = addSeriesService;
+            _commandQueueManager = commandQueueManager;
             _logger = logger;
         }
 
@@ -83,7 +88,12 @@ namespace NzbDrone.Core.ImportLists
 
             var listExclusions = _importListExclusionService.All();
             var importLists = _importListFactory.All();
-            var existingTvdbIds = _seriesService.AllSeriesTvdbIds();
+            var existingTvdbIds = _seriesService.AllSeriesTvdbIds().ToHashSet();
+
+            // Followed performers can list hundreds of scenes across the same few sites, load each site once.
+            var episodesBySeries = new Dictionary<int, List<Episode>>();
+            var episodesToSearch = new HashSet<int>();
+            var seriesToRefresh = new HashSet<int>();
 
             foreach (var item in items)
             {
@@ -127,13 +137,28 @@ namespace NzbDrone.Core.ImportLists
 
                         if (series != null)
                         {
-                            var seriesEpisodes = _episodeService.GetEpisodeBySeries(series.Id);
+                            if (!episodesBySeries.TryGetValue(series.Id, out var seriesEpisodes))
+                            {
+                                seriesEpisodes = _episodeService.GetEpisodeBySeries(series.Id);
+                                episodesBySeries[series.Id] = seriesEpisodes;
+                            }
 
                             var episode = seriesEpisodes.FirstOrDefault(x => x.TvdbId == item.TpdbEpisodeId);
 
-                            if (episode != null && !episode.Monitored)
+                            if (episode == null)
+                            {
+                                // A brand new scene the site does not know locally yet: refresh the site, the next sync monitors it.
+                                seriesToRefresh.Add(series.Id);
+                            }
+                            else if (!episode.Monitored)
                             {
                                 _episodeService.SetEpisodeMonitored(episode.Id, true);
+                                episode.Monitored = true;
+
+                                if (importList.SearchForMissingEpisodes && !episode.HasFile)
+                                {
+                                    episodesToSearch.Add(episode.Id);
+                                }
                             }
                         }
                     }
@@ -178,6 +203,18 @@ namespace NzbDrone.Core.ImportLists
             }
 
             _addSeriesService.AddSeries(seriesToAdd, true);
+
+            if (seriesToRefresh.Any())
+            {
+                _logger.Debug("Refreshing {0} sites that have new scenes from import lists", seriesToRefresh.Count);
+                _commandQueueManager.Push(new RefreshSeriesCommand(seriesToRefresh.ToList()));
+            }
+
+            if (episodesToSearch.Any())
+            {
+                _logger.ProgressInfo("Searching for {0} newly monitored scenes from import lists", episodesToSearch.Count);
+                _commandQueueManager.Push(new EpisodeSearchCommand(episodesToSearch.ToList()));
+            }
 
             _logger.ProgressInfo("Import List Sync Completed. Items found: {0}, Series added: {1}", items.Count, seriesToAdd.Count);
         }

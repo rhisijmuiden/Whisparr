@@ -5,6 +5,9 @@ using NLog;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.Download;
 using NzbDrone.Core.Download.TrackedDownloads;
+using NzbDrone.Core.MediaFiles.VideoHash;
+using NzbDrone.Core.MetadataSource;
+using NzbDrone.Core.MetadataSource.StashDb;
 using NzbDrone.Core.Parser;
 using NzbDrone.Core.Parser.Model;
 using NzbDrone.Core.Qualities;
@@ -17,13 +20,22 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Aggregation.Aggregators
         private readonly IParsingService _parsingService;
         private readonly IEpisodeService _episodeService;
         private readonly ITrackedDownloadService _trackedDownloadService;
+        private readonly IStashDbProxy _stashDbProxy;
+        private readonly IVideoHashService _videoHashService;
         private readonly Logger _logger;
 
-        public AggregateEpisodes(IParsingService parsingService, IEpisodeService episodeService, ITrackedDownloadService trackedDownloadService, Logger logger)
+        public AggregateEpisodes(IParsingService parsingService,
+                                 IEpisodeService episodeService,
+                                 ITrackedDownloadService trackedDownloadService,
+                                 IStashDbProxy stashDbProxy,
+                                 IVideoHashService videoHashService,
+                                 Logger logger)
         {
             _parsingService = parsingService;
             _episodeService = episodeService;
             _trackedDownloadService = trackedDownloadService;
+            _stashDbProxy = stashDbProxy;
+            _videoHashService = videoHashService;
             _logger = logger;
         }
 
@@ -130,12 +142,19 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Aggregation.Aggregators
                 Path.GetFileName(Path.GetDirectoryName(localEpisode.Path)),
                 localEpisode.DownloadItem?.Title);
 
+            if (episode != null)
+            {
+                _logger.Debug("Matched '{0}' to scene '{1}' ({2}) by title", localEpisode.Path, episode.Title, episode.AirDate);
+            }
+            else
+            {
+                episode = TryMatchByStashDb(localEpisode, episodes);
+            }
+
             if (episode == null)
             {
                 return new List<Episode>();
             }
-
-            _logger.Debug("Matched '{0}' to scene '{1}' ({2}) by title", localEpisode.Path, episode.Title, episode.AirDate);
 
             if (localEpisode.FileEpisodeInfo == null)
             {
@@ -152,6 +171,43 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Aggregation.Aggregators
             }
 
             return new List<Episode> { episode };
+        }
+
+        private Episode TryMatchByStashDb(LocalEpisode localEpisode, List<Episode> episodes)
+        {
+            if (!_stashDbProxy.IsConfigured || !MediaFileExtensions.Extensions.Contains(Path.GetExtension(localEpisode.Path)))
+            {
+                return null;
+            }
+
+            try
+            {
+                // The video fingerprint identifies the file whatever it is called, then StashDB's title and date pick the scene.
+                var scenes = _stashDbProxy.FindByOsHash(_videoHashService.GetHash(localEpisode));
+
+                if (!scenes.Any())
+                {
+                    var name = Path.GetFileNameWithoutExtension(localEpisode.Path);
+                    scenes = _stashDbProxy.SearchScenes($"{localEpisode.Series.Title} {SiteSearchNormalizer.Clean(name)}", 5);
+                }
+
+                foreach (var scene in scenes)
+                {
+                    var episode = StashDbSceneMatcher.FindMatch(episodes, scene);
+
+                    if (episode != null)
+                    {
+                        _logger.Debug("Matched '{0}' to scene '{1}' ({2}) through StashDB scene {3}", localEpisode.Path, episode.Title, episode.AirDate, scene.Id);
+                        return episode;
+                    }
+                }
+            }
+            catch (StashDbException ex)
+            {
+                _logger.Warn("StashDB lookup for '{0}' failed: {1}", localEpisode.Path, ex.Message);
+            }
+
+            return null;
         }
 
         private List<Episode> TryMatchByExternalId(LocalEpisode localEpisode)

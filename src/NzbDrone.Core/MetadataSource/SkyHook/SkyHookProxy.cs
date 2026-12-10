@@ -12,6 +12,7 @@ using NzbDrone.Core.Configuration;
 using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.Languages;
 using NzbDrone.Core.MediaCover;
+using NzbDrone.Core.MetadataSource.Cache;
 using NzbDrone.Core.MetadataSource.SkyHook.Resource;
 using NzbDrone.Core.Parser;
 using NzbDrone.Core.Tv;
@@ -24,14 +25,20 @@ namespace NzbDrone.Core.MetadataSource.SkyHook
         private readonly Logger _logger;
         private readonly ISeriesService _seriesService;
         private readonly IHttpRequestBuilderFactory _requestBuilder;
+        private readonly IMetadataResponseCache _cache;
+
+        public const string SiteCacheArea = "site";
+        public const string SiteSearchCacheArea = "site-search";
 
         public SkyHookProxy(IHttpClient httpClient,
                             IWhisparrCloudRequestBuilder requestBuilder,
                             IConfigFileProvider configFileProvider,
                             ISeriesService seriesService,
+                            IMetadataResponseCache cache,
                             Logger logger)
         {
             _httpClient = httpClient;
+            _cache = cache;
             _requestBuilder = requestBuilder.WhisparrMetadata;
             _logger = logger;
             _seriesService = seriesService;
@@ -58,6 +65,17 @@ namespace NzbDrone.Core.MetadataSource.SkyHook
 
         public Tuple<Series, List<Episode>> GetSeriesInfo(int tvdbSeriesId)
         {
+            // The resource is cached, the mapping runs every time so callers always get their own objects to change.
+            var resource = _cache.Get(SiteCacheArea, tvdbSeriesId.ToString(), () => FetchSite(tvdbSeriesId));
+
+            var episodes = resource.Episodes.Select(MapEpisode);
+            var series = MapSeries(resource);
+
+            return new Tuple<Series, List<Episode>>(series, episodes.ToList());
+        }
+
+        private ShowResource FetchSite(int tvdbSeriesId)
+        {
             var httpRequest = _requestBuilder.Create()
                                              .SetSegment("route", "site")
                                              .Resource(tvdbSeriesId.ToString())
@@ -80,10 +98,7 @@ namespace NzbDrone.Core.MetadataSource.SkyHook
                 }
             }
 
-            var episodes = httpResponse.Resource.Episodes.Select(MapEpisode);
-            var series = MapSeries(httpResponse.Resource);
-
-            return new Tuple<Series, List<Episode>>(series, episodes.ToList());
+            return httpResponse.Resource;
         }
 
         public List<Series> SearchForNewSeries(string title)
@@ -194,6 +209,11 @@ namespace NzbDrone.Core.MetadataSource.SkyHook
         }
 
         private List<ShowResource> SearchSites(string query)
+        {
+            return _cache.Get(SiteSearchCacheArea, query, () => FetchSiteSearch(query));
+        }
+
+        private List<ShowResource> FetchSiteSearch(string query)
         {
             var httpRequest = _requestBuilder.Create()
                                              .SetSegment("route", "site")
