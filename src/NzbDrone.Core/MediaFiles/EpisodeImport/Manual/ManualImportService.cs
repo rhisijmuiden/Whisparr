@@ -31,6 +31,7 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Manual
     {
         private readonly IDiskProvider _diskProvider;
         private readonly IParsingService _parsingService;
+        private readonly IFindScenesByTitle _sceneTitleLookup;
         private readonly IDiskScanService _diskScanService;
         private readonly IMakeImportDecision _importDecisionMaker;
         private readonly ISeriesService _seriesService;
@@ -46,6 +47,7 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Manual
 
         public ManualImportService(IDiskProvider diskProvider,
                                    IParsingService parsingService,
+                                   IFindScenesByTitle sceneTitleLookup,
                                    IDiskScanService diskScanService,
                                    IMakeImportDecision importDecisionMaker,
                                    ISeriesService seriesService,
@@ -61,6 +63,7 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Manual
         {
             _diskProvider = diskProvider;
             _parsingService = parsingService;
+            _sceneTitleLookup = sceneTitleLookup;
             _diskScanService = diskScanService;
             _importDecisionMaker = importDecisionMaker;
             _seriesService = seriesService;
@@ -252,6 +255,12 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Manual
                 }
             }
 
+            if (series == null && !seriesId.HasValue && downloadId.IsNullOrWhiteSpace())
+            {
+                // Scene folders: a folder named after the scene, find its site through the scene title.
+                series = GetSeriesBySceneTitle(directoryInfo.Name);
+            }
+
             if (downloadId.IsNotNullOrWhiteSpace())
             {
                 trackedDownload = _trackedDownloadService.Find(downloadId);
@@ -322,6 +331,11 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Manual
 
                 if (series == null)
                 {
+                    series = GetSeriesBySceneTitle(Path.GetFileNameWithoutExtension(file), Path.GetFileName(Path.GetDirectoryName(file)));
+                }
+
+                if (series == null)
+                {
                     var relativeParseInfo = Parser.Parser.ParsePath(relativeFile);
 
                     if (relativeParseInfo != null)
@@ -374,6 +388,13 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Manual
                 Size = _diskProvider.GetFileSize(file),
                 Rejections = new List<ImportRejection>()
             };
+        }
+
+        private Series GetSeriesBySceneTitle(params string[] candidates)
+        {
+            var episode = _sceneTitleLookup.FindScene(candidates);
+
+            return episode == null ? null : _seriesService.GetSeries(episode.SeriesId);
         }
 
         private List<ManualImportItem> ProcessDownloadDirectory(string rootFolder, List<string> videoFiles)

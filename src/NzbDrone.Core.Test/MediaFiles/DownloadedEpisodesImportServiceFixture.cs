@@ -129,6 +129,28 @@ namespace NzbDrone.Core.Test.MediaFiles
         }
 
         [Test]
+        public void should_find_series_through_scene_title_of_folder()
+        {
+            var series = Builder<Series>.CreateNew().With(v => v.Id = 12).Build();
+
+            Mocker.GetMock<IParsingService>().Setup(c => c.GetSeries(It.IsAny<string>())).Returns((Series)null);
+
+            Mocker.GetMock<IFindScenesByTitle>()
+                  .Setup(c => c.FindScene(It.IsAny<string[]>()))
+                  .Returns(new Episode { Id = 1, SeriesId = 12, Title = "Summer Heat Wave" });
+
+            Mocker.GetMock<ISeriesService>()
+                  .Setup(c => c.GetSeries(12))
+                  .Returns(series);
+
+            Subject.ProcessRootFolder(new DirectoryInfo(_droneFactory));
+
+            Mocker.GetMock<IMakeImportDecision>()
+                .Verify(c => c.GetImportDecisions(It.IsAny<List<string>>(), series, It.IsAny<DownloadClientItem>(), It.IsAny<ParsedEpisodeInfo>(), It.IsAny<bool>()),
+                    Times.AtLeastOnce());
+        }
+
+        [Test]
         public void should_not_import_if_folder_is_a_series_path()
         {
             GivenValidSeries();

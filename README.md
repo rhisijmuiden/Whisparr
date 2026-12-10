@@ -13,6 +13,7 @@ Note that only one type of a given movie is supported. If you want both an 4k ve
 
 * Adding new movies with lots of information, such as trailers, ratings, etc.
 * Support for major platforms: Windows, Linux, macOS, Raspberry Pi, etc.
+* Runs as a Windows service, see [docs/windows-service.md](docs/windows-service.md)
 * Can watch for better quality of the movies you have and do an automatic upgrade. *e.g. from DVD to Blu-Ray*
 * Automatic failed download handling will try another release if one fails
 * Manual search so you can pick any release or to see why a release was not downloaded automatically
