@@ -1,0 +1,152 @@
+.searchContainer {
+  display: flex;
+  margin-bottom: 10px;
+}
+
+.searchIconContainer {
+  width: 58px;
+  height: 46px;
+  border: 1px solid var(--inputBorderColor);
+  border-right: none;
+  border-radius: 4px;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  background-color: var(--searchIconContainerBackgroundColor);
+  text-align: center;
+  line-height: 46px;
+}
+
+.searchInput {
+  composes: input from '~Components/Form/TextInput.css';
+
+  height: 46px;
+  border-radius: 0;
+  font-size: 18px;
+}
+
+.clearButton {
+  border: 1px solid var(--inputBorderColor);
+  border-left: none;
+  border-top-right-radius: 4px;
+  border-bottom-right-radius: 4px;
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.075);
+}
+
+.options {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+
+  margin-bottom: 20px;
+}
+
+.hideInLibrary {
+  display: flex;
+  flex: 0 0 auto;
+}
+
+.summary {
+  color: var(--helpTextColor);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 12px;
+  background-color: var(--cardBackgroundColor);
+  box-shadow: 0 2px 8px var(--cardShadowColor);
+  transition: transform 150ms ease, box-shadow 150ms ease;
+}
+
+.card:hover {
+  box-shadow: 0 6px 18px var(--cardShadowColor);
+  transform: translateY(-2px);
+}
+
+.logoContainer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  height: 110px;
+  background: linear-gradient(135deg, #2b2b33, #3d3d4a);
+}
+
+.logo {
+  max-width: 100%;
+  max-height: 78px;
+  object-fit: contain;
+}
+
+.logoFallback {
+  color: #fff;
+  text-align: center;
+  word-break: break-word;
+  font-weight: 600;
+  font-size: 22px;
+}
+
+.body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+
+  padding: 12px 14px;
+}
+
+.title {
+  font-weight: 600;
+  font-size: 16px;
+  line-height: 1.3;
+}
+
+.network {
+  color: var(--helpTextColor);
+  font-size: 13px;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+
+  margin-top: auto;
+  padding-top: 10px;
+}
+
+.externalLink {
+  color: var(--helpTextColor);
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+
+  margin-top: 24px;
+}
+
+.message {
+  margin-top: 30px;
+  text-align: center;
+  font-weight: 300;
+  font-size: $largeFontSize;
+}
+
+@media only screen and (max-width: $breakpointSmall) {
+  .grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+}

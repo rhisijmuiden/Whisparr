@@ -308,6 +308,13 @@ namespace NzbDrone.Core.Configuration
             set { SetValue("CalendarWeekColumnHeader", value); }
         }
 
+        public string TpdbApiKey
+        {
+            get { return GetValue("TpdbApiKey", string.Empty); }
+
+            set { SetValue("TpdbApiKey", value); }
+        }
+
         public string ShortDateFormat
         {
             get { return GetValue("ShortDateFormat", "MMM D YYYY"); }

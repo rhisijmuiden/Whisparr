@@ -319,20 +319,22 @@ function InteractiveImportModalContent(
           return acc;
         }
 
-        const lastSelectedSeason = acc.lastSelectedSeason;
+        const lastSelectedSeriesId = acc.lastSelectedSeriesId;
 
+        // Scenes can be picked across all years, so only the site has to be known and shared.
         acc.seasonSelectDisabled ||= !item.series;
         acc.episodeSelectDisabled ||=
-          item.seasonNumber === undefined ||
-          (lastSelectedSeason >= 0 && item.seasonNumber !== lastSelectedSeason);
-        acc.lastSelectedSeason = item.seasonNumber ?? -1;
+          !item.series ||
+          (lastSelectedSeriesId >= 0 &&
+            item.series.id !== lastSelectedSeriesId);
+        acc.lastSelectedSeriesId = item.series?.id ?? -1;
 
         return acc;
       },
       {
         seasonSelectDisabled: false,
         episodeSelectDisabled: false,
-        lastSelectedSeason: -1,
+        lastSelectedSeriesId: -1,
       }
     );
 
@@ -740,6 +742,9 @@ function InteractiveImportModalContent(
         dispatch(
           updateInteractiveImportItem({
             id,
+            ...(episodes.length
+              ? { seasonNumber: episodes[0].seasonNumber }
+              : {}),
             episodes,
           })
         );

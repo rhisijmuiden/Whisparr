@@ -15,6 +15,7 @@ namespace NzbDrone.Core.MetadataSource
         public string SearchQuery { get; private set; }
 
         private readonly string _searchQueryWithoutYear;
+        private readonly string _compactQuery;
         private int? _year;
 
         public SearchSeriesComparer(string searchQuery)
@@ -31,6 +32,8 @@ namespace NzbDrone.Core.MetadataSource
             {
                 _searchQueryWithoutYear = searchQuery.ToLowerInvariant();
             }
+
+            _compactQuery = SiteSearchNormalizer.Compact(SiteSearchNormalizer.Clean(searchQuery));
         }
 
         public int Compare(Series x, Series y)
@@ -46,6 +49,13 @@ namespace NzbDrone.Core.MetadataSource
 
             // Remove Articles (a/an/the)
             result = Compare(x, y, s => CleanArticles(s.Title).Equals(CleanArticles(SearchQuery)));
+            if (result != 0)
+            {
+                return -result;
+            }
+
+            // Ignore spacing, separators and url noise: "BlackedRaw" == "Blacked Raw" == "blackedraw.com"
+            result = Compare(x, y, s => SiteSearchNormalizer.Compact(s.Title) == _compactQuery);
             if (result != 0)
             {
                 return -result;
@@ -67,6 +77,19 @@ namespace NzbDrone.Core.MetadataSource
 
             // Compare prefix matches by year "(CSI: ..."
             result = CompareWithYear(x, y, s => s.Title.ToLowerInvariant().StartsWith(_searchQueryWithoutYear + ":"));
+            if (result != 0)
+            {
+                return -result;
+            }
+
+            // Prefer sites that start with the query ("Brazzers" -> "Brazzers Exxtra") over sites that merely contain it
+            result = Compare(x, y, s => _compactQuery.Length > 0 && SiteSearchNormalizer.Compact(s.Title).StartsWith(_compactQuery));
+            if (result != 0)
+            {
+                return -result;
+            }
+
+            result = Compare(x, y, s => _compactQuery.Length > 0 && SiteSearchNormalizer.Compact(s.Title).Contains(_compactQuery));
             if (result != 0)
             {
                 return -result;

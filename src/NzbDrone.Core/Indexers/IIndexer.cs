@@ -16,6 +16,7 @@ namespace NzbDrone.Core.Indexers
         Task<IList<ReleaseInfo>> FetchRecent();
         Task<IList<ReleaseInfo>> Fetch(SeasonSearchCriteria searchCriteria);
         Task<IList<ReleaseInfo>> Fetch(SingleEpisodeSearchCriteria searchCriteria);
+        Task<IList<ReleaseInfo>> Fetch(SiteRipSearchCriteria searchCriteria);
         HttpRequest GetDownloadRequest(string link);
     }
 }

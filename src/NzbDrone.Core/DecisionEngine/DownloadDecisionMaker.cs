@@ -11,6 +11,7 @@ using NzbDrone.Core.Download.Aggregation;
 using NzbDrone.Core.IndexerSearch.Definitions;
 using NzbDrone.Core.Parser;
 using NzbDrone.Core.Parser.Model;
+using NzbDrone.Core.Tv;
 
 namespace NzbDrone.Core.DecisionEngine
 {
@@ -72,74 +73,9 @@ namespace NzbDrone.Core.DecisionEngine
 
                 try
                 {
-                    var parsedEpisodeInfo = Parser.Parser.ParseTitle(report.Title);
-
-                    // Try to extract external ID from the release title
-                    var releaseExternalId = Parser.Parser.ParseExternalId(report.Title);
-
-                    // If ParseTitle failed but we have an external ID, create a basic ParsedEpisodeInfo
-                    if (parsedEpisodeInfo == null && !releaseExternalId.IsNullOrWhiteSpace())
-                    {
-                        parsedEpisodeInfo = new ParsedEpisodeInfo
-                        {
-                            ReleaseTitle = report.Title,
-                            Languages = LanguageParser.ParseLanguages(report.Title),
-                            Quality = QualityParser.ParseQuality(report.Title)
-                        };
-                    }
-
-                    // Store the external ID if we have parsedEpisodeInfo
-                    if (parsedEpisodeInfo != null)
-                    {
-                        parsedEpisodeInfo.ExternalId = releaseExternalId;
-                    }
-
-                    // Try to map if we have a series title OR an external ID
-                    if (parsedEpisodeInfo != null && (!parsedEpisodeInfo.SeriesTitle.IsNullOrWhiteSpace() || !releaseExternalId.IsNullOrWhiteSpace()))
-                    {
-                        var remoteEpisode = _parsingService.Map(parsedEpisodeInfo, report.TvdbId, searchCriteria);
-                        remoteEpisode.Release = report;
-                        remoteEpisode.ReleaseSource = GetReleaseSource(pushedRelease, searchCriteria);
-
-                        if (remoteEpisode.Series == null)
-                        {
-                            decision = new DownloadDecision(remoteEpisode, new DownloadRejection(DownloadRejectionReason.UnknownSeries, "Unknown Series"));
-                        }
-                        else if (remoteEpisode.Episodes.Empty())
-                        {
-                            decision = new DownloadDecision(remoteEpisode, new DownloadRejection(DownloadRejectionReason.UnknownEpisode, "Unable to identify correct episode(s) using release name and scene mappings"));
-                        }
-                        else
-                        {
-                            _aggregationService.Augment(remoteEpisode);
-
-                            remoteEpisode.CustomFormats = _formatCalculator.ParseCustomFormat(remoteEpisode, remoteEpisode.Release.Size);
-                            remoteEpisode.CustomFormatScore = remoteEpisode?.Series?.QualityProfile?.Value.CalculateCustomFormatScore(remoteEpisode.CustomFormats) ?? 0;
-
-                            _logger.Trace("Custom Format Score of '{0}' [{1}] calculated for '{2}'", remoteEpisode.CustomFormatScore, remoteEpisode.CustomFormats?.ConcatToString(), report.Title);
-
-                            remoteEpisode.DownloadAllowed = remoteEpisode.Episodes.Any();
-                            decision = GetDecisionForReport(remoteEpisode, new ReleaseDecisionInformation(pushedRelease, searchCriteria));
-                        }
-                    }
-                    else if (decision == null)
-                    {
-                        // Neither title parsing nor external ID available
-                        var remoteEpisode = new RemoteEpisode
-                        {
-                            Release = report,
-                            ReleaseSource = GetReleaseSource(pushedRelease, searchCriteria),
-                            ParsedEpisodeInfo = parsedEpisodeInfo ?? new ParsedEpisodeInfo
-                            {
-                                ReleaseTitle = report.Title,
-                                Languages = LanguageParser.ParseLanguages(report.Title),
-                                Quality = QualityParser.ParseQuality(report.Title)
-                            },
-                            Languages = parsedEpisodeInfo?.Languages ?? LanguageParser.ParseLanguages(report.Title)
-                        };
-
-                        decision = new DownloadDecision(remoteEpisode, new DownloadRejection(DownloadRejectionReason.UnableToParse, "Unable to parse release"));
-                    }
+                    decision = searchCriteria is SiteRipSearchCriteria siteRipCriteria
+                        ? GetSiteRipDecision(report, siteRipCriteria, pushedRelease)
+                        : GetParsedDecision(report, pushedRelease, searchCriteria);
                 }
                 catch (Exception e)
                 {
@@ -166,6 +102,125 @@ namespace NzbDrone.Core.DecisionEngine
                     yield return decision;
                 }
             }
+        }
+
+        private DownloadDecision GetParsedDecision(ReleaseInfo report, bool pushedRelease, SearchCriteriaBase searchCriteria)
+        {
+            DownloadDecision decision = null;
+
+            var parsedEpisodeInfo = Parser.Parser.ParseTitle(report.Title);
+
+            // Try to extract external ID from the release title
+            var releaseExternalId = Parser.Parser.ParseExternalId(report.Title);
+
+            // If ParseTitle failed but we have an external ID, create a basic ParsedEpisodeInfo
+            if (parsedEpisodeInfo == null && !releaseExternalId.IsNullOrWhiteSpace())
+            {
+                parsedEpisodeInfo = new ParsedEpisodeInfo
+                {
+                    ReleaseTitle = report.Title,
+                    Languages = LanguageParser.ParseLanguages(report.Title),
+                    Quality = QualityParser.ParseQuality(report.Title)
+                };
+            }
+
+            // Store the external ID if we have parsedEpisodeInfo
+            if (parsedEpisodeInfo != null)
+            {
+                parsedEpisodeInfo.ExternalId = releaseExternalId;
+            }
+
+            // Try to map if we have a series title OR an external ID
+            if (parsedEpisodeInfo != null && (!parsedEpisodeInfo.SeriesTitle.IsNullOrWhiteSpace() || !releaseExternalId.IsNullOrWhiteSpace()))
+            {
+                var remoteEpisode = _parsingService.Map(parsedEpisodeInfo, report.TvdbId, searchCriteria);
+                remoteEpisode.Release = report;
+                remoteEpisode.ReleaseSource = GetReleaseSource(pushedRelease, searchCriteria);
+
+                if (remoteEpisode.Series == null)
+                {
+                    decision = new DownloadDecision(remoteEpisode, new DownloadRejection(DownloadRejectionReason.UnknownSeries, "Unknown Series"));
+                }
+                else if (remoteEpisode.Episodes.Empty())
+                {
+                    decision = new DownloadDecision(remoteEpisode, new DownloadRejection(DownloadRejectionReason.UnknownEpisode, "Unable to identify correct episode(s) using release name and scene mappings"));
+                }
+                else
+                {
+                    _aggregationService.Augment(remoteEpisode);
+
+                    remoteEpisode.CustomFormats = _formatCalculator.ParseCustomFormat(remoteEpisode, remoteEpisode.Release.Size);
+                    remoteEpisode.CustomFormatScore = remoteEpisode?.Series?.QualityProfile?.Value.CalculateCustomFormatScore(remoteEpisode.CustomFormats) ?? 0;
+
+                    _logger.Trace("Custom Format Score of '{0}' [{1}] calculated for '{2}'", remoteEpisode.CustomFormatScore, remoteEpisode.CustomFormats?.ConcatToString(), report.Title);
+
+                    remoteEpisode.DownloadAllowed = remoteEpisode.Episodes.Any();
+                    decision = GetDecisionForReport(remoteEpisode, new ReleaseDecisionInformation(pushedRelease, searchCriteria));
+                }
+            }
+            else
+            {
+                // Neither title parsing nor external ID available
+                var remoteEpisode = new RemoteEpisode
+                {
+                    Release = report,
+                    ReleaseSource = GetReleaseSource(pushedRelease, searchCriteria),
+                    ParsedEpisodeInfo = parsedEpisodeInfo ?? new ParsedEpisodeInfo
+                    {
+                        ReleaseTitle = report.Title,
+                        Languages = LanguageParser.ParseLanguages(report.Title),
+                        Quality = QualityParser.ParseQuality(report.Title)
+                    },
+                    Languages = parsedEpisodeInfo?.Languages ?? LanguageParser.ParseLanguages(report.Title)
+                };
+
+                decision = new DownloadDecision(remoteEpisode, new DownloadRejection(DownloadRejectionReason.UnableToParse, "Unable to parse release"));
+            }
+
+            return decision;
+        }
+
+        private DownloadDecision GetSiteRipDecision(ReleaseInfo report, SiteRipSearchCriteria searchCriteria, bool pushedRelease)
+        {
+            var parsedEpisodeInfo = new ParsedEpisodeInfo
+            {
+                ReleaseTitle = report.Title,
+                SeriesTitle = searchCriteria.Series.Title,
+                Languages = LanguageParser.ParseLanguages(report.Title),
+                Quality = QualityParser.ParseQuality(report.Title),
+                ReleaseGroup = Parser.Parser.ParseReleaseGroup(report.Title)
+            };
+
+            var remoteEpisode = new RemoteEpisode
+            {
+                Release = report,
+                ReleaseSource = GetReleaseSource(pushedRelease, searchCriteria),
+                ParsedEpisodeInfo = parsedEpisodeInfo,
+                Languages = parsedEpisodeInfo.Languages,
+                Series = searchCriteria.Series,
+                Episodes = new List<Episode>()
+            };
+
+            if (!searchCriteria.IsSiteRipFor(report.Title))
+            {
+                return new DownloadDecision(remoteEpisode, new DownloadRejection(DownloadRejectionReason.UnknownSeries, $"Not a site rip of {searchCriteria.Series.Title}"));
+            }
+
+            // A site rip covers the whole site, so it maps to every episode, just like a season pack maps to the season.
+            remoteEpisode.Episodes = searchCriteria.Episodes.ToList();
+
+            if (remoteEpisode.Episodes.Empty())
+            {
+                return new DownloadDecision(remoteEpisode, new DownloadRejection(DownloadRejectionReason.UnknownEpisode, "Site has no episodes to map the site rip to"));
+            }
+
+            _aggregationService.Augment(remoteEpisode);
+
+            remoteEpisode.CustomFormats = _formatCalculator.ParseCustomFormat(remoteEpisode, remoteEpisode.Release.Size);
+            remoteEpisode.CustomFormatScore = remoteEpisode.Series.QualityProfile?.Value.CalculateCustomFormatScore(remoteEpisode.CustomFormats) ?? 0;
+            remoteEpisode.DownloadAllowed = true;
+
+            return GetDecisionForReport(remoteEpisode, new ReleaseDecisionInformation(pushedRelease, searchCriteria));
         }
 
         private DownloadDecision GetDecisionForReport(RemoteEpisode remoteEpisode, ReleaseDecisionInformation information)

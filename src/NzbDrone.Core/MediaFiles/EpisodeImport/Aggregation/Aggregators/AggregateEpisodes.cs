@@ -103,12 +103,55 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Aggregation.Aggregators
                     return episodes;
                 }
 
-                return new List<Episode>();
+                return TryMatchByTitle(localEpisode);
             }
 
             var parsedEpisodes = _parsingService.GetEpisodes(bestEpisodeInfoForEpisodes, localEpisode.Series, localEpisode.SceneSource);
 
+            if (parsedEpisodes.Empty())
+            {
+                return TryMatchByTitle(localEpisode);
+            }
+
             return parsedEpisodes;
+        }
+
+        private List<Episode> TryMatchByTitle(LocalEpisode localEpisode)
+        {
+            if (localEpisode.Series == null || localEpisode.Path.IsNullOrWhiteSpace())
+            {
+                return new List<Episode>();
+            }
+
+            // Look through every year of the site instead of only the parsed one, file name first, then folder and download name.
+            var episodes = _episodeService.GetEpisodeBySeries(localEpisode.Series.Id);
+            var episode = SceneTitleMatcher.FindBestMatch(episodes,
+                Path.GetFileNameWithoutExtension(localEpisode.Path),
+                Path.GetFileName(Path.GetDirectoryName(localEpisode.Path)),
+                localEpisode.DownloadItem?.Title);
+
+            if (episode == null)
+            {
+                return new List<Episode>();
+            }
+
+            _logger.Debug("Matched '{0}' to scene '{1}' ({2}) by title", localEpisode.Path, episode.Title, episode.AirDate);
+
+            if (localEpisode.FileEpisodeInfo == null)
+            {
+                var filename = Path.GetFileName(localEpisode.Path);
+
+                localEpisode.FileEpisodeInfo = new ParsedEpisodeInfo
+                {
+                    ReleaseTitle = Path.GetFileNameWithoutExtension(localEpisode.Path),
+                    SeriesTitle = localEpisode.Series.Title,
+                    Quality = QualityParser.ParseQuality(filename),
+                    Languages = LanguageParser.ParseLanguages(filename),
+                    ReleaseGroup = Parser.Parser.ParseReleaseGroup(filename)
+                };
+            }
+
+            return new List<Episode> { episode };
         }
 
         private List<Episode> TryMatchByExternalId(LocalEpisode localEpisode)

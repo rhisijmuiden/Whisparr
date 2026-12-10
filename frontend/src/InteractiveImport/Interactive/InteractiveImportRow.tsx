@@ -242,6 +242,9 @@ function InteractiveImportRow(props: InteractiveImportRowProps) {
       dispatch(
         updateInteractiveImportItem({
           id,
+          // Scenes can be picked across all years, so take the year from the chosen scene.
+          seasonNumber:
+            selectedEpisodes[0].episodes[0]?.seasonNumber ?? seasonNumber,
           episodes: selectedEpisodes[0].episodes,
         })
       );
@@ -251,7 +254,7 @@ function InteractiveImportRow(props: InteractiveImportRowProps) {
       setSelectModalOpen(null);
       selectRowAfterChange();
     },
-    [id, dispatch, setSelectModalOpen, selectRowAfterChange]
+    [id, seasonNumber, dispatch, setSelectModalOpen, selectRowAfterChange]
   );
 
   const onSelectReleaseGroupPress = useCallback(() => {
@@ -355,7 +358,7 @@ function InteractiveImportRow(props: InteractiveImportRowProps) {
   const showSeasonNumberPlaceholder =
     isSelected && !!series && requiresSeasonNumber && !isReprocessing;
   const showEpisodeNumbersPlaceholder =
-    isSelected && Number.isInteger(seasonNumber) && !episodes.length;
+    isSelected && !!series && !episodes.length;
   const showReleaseGroupPlaceholder = isSelected && !releaseGroup;
   const showQualityPlaceholder = isSelected && !quality;
   const showLanguagePlaceholder = isSelected && !languages;
@@ -404,12 +407,8 @@ function InteractiveImportRow(props: InteractiveImportRowProps) {
       </TableRowCellButton>
 
       <TableRowCellButton
-        isDisabled={!series || requiresSeasonNumber}
-        title={
-          series && !requiresSeasonNumber
-            ? translate('ClickToChangeEpisode')
-            : undefined
-        }
+        isDisabled={!series}
+        title={series ? translate('ClickToChangeEpisode') : undefined}
         onPress={onSelectEpisodePress}
       >
         {showEpisodeNumbersPlaceholder ? (

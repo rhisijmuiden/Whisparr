@@ -64,6 +64,18 @@ namespace NzbDrone.Core.Indexers.HDBits
             return pageableRequests;
         }
 
+        public virtual IndexerPageableRequestChain GetSearchRequests(SiteRipSearchCriteria searchCriteria)
+        {
+            var pageableRequests = new IndexerPageableRequestChain();
+
+            foreach (var term in searchCriteria.GetSearchTerms())
+            {
+                pageableRequests.Add(GetRequest(new TorrentQuery { Search = term }));
+            }
+
+            return pageableRequests;
+        }
+
         private bool TryAddSearchParameters(TorrentQuery query, SearchCriteriaBase searchCriteria)
         {
             if (searchCriteria.Series.Title.IsNotNullOrWhiteSpace())

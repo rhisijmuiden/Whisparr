@@ -56,6 +56,10 @@ const LINKS: SidebarItem[] = [
         to: '/add/new',
       },
       {
+        title: () => translate('BrowseSites'),
+        to: '/add/browse',
+      },
+      {
         title: () => translate('LibraryImport'),
         to: '/add/import',
       },
