@@ -123,7 +123,9 @@ namespace NzbDrone.Core.Configuration
         {
             get
             {
-                const string defaultValue = "whisparr/whisparr";
+                // This fork publishes its own releases; set GithubOwnerRepo in config.xml (or in
+                // the Info screen) to follow another repository.
+                const string defaultValue = UpdateChannels.DefaultGithubOwnerRepo;
 
                 var githubOwnerRepo = GetValue("GithubOwnerRepo", defaultValue);
                 if (string.IsNullOrWhiteSpace(githubOwnerRepo))
