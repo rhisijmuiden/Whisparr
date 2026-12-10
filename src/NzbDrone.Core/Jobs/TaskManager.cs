@@ -18,6 +18,7 @@ using NzbDrone.Core.MediaFiles.VideoHash;
 using NzbDrone.Core.MediaFiles.WatchFolders;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.Messaging.Events;
+using NzbDrone.Core.MetadataSource.SiteCatalog;
 using NzbDrone.Core.Tv.Commands;
 using NzbDrone.Core.Update.Commands;
 
@@ -133,6 +134,12 @@ namespace NzbDrone.Core.Jobs
                     {
                         Interval = 5,
                         TypeName = typeof(WatchFolderScanCommand).FullName
+                    },
+
+                    new ScheduledTask
+                    {
+                        Interval = 60,
+                        TypeName = typeof(RefreshSiteCatalogCommand).FullName
                     },
 
                     new ScheduledTask

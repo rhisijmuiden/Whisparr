@@ -16,6 +16,11 @@ namespace NzbDrone.Core.MetadataSource.Tpdb
     public interface IBrowseSites
     {
         SiteBrowsePage Browse(string term, int page, int pageSize);
+
+        // One page of the raw site list, not cached, used to build the local site catalog
+        SiteBrowsePage FetchListPage(int page, int pageSize);
+
+        bool HasApiKey { get; }
     }
 
     public class SiteBrowsePage
@@ -25,6 +30,34 @@ namespace NzbDrone.Core.MetadataSource.Tpdb
         public int TotalRecords { get; set; }
         public int TotalPages { get; set; }
         public List<SiteBrowseItem> Records { get; set; } = new List<SiteBrowseItem>();
+
+        // "catalog" when filtered locally, "live" when the catalog is still empty and ThePornDB is paged directly
+        public string Source { get; set; } = "live";
+        public SiteBrowseFacets Facets { get; set; } = new SiteBrowseFacets();
+        public SiteCatalogStatus Catalog { get; set; } = new SiteCatalogStatus();
+    }
+
+    public class SiteBrowseFacets
+    {
+        public List<SiteFacet> Networks { get; set; } = new List<SiteFacet>();
+        public List<SiteFacet> Countries { get; set; } = new List<SiteFacet>();
+        public List<SiteFacet> Categories { get; set; } = new List<SiteFacet>();
+        public List<SiteFacet> Statuses { get; set; } = new List<SiteFacet>();
+    }
+
+    public class SiteFacet
+    {
+        public string Value { get; set; }
+        public int Count { get; set; }
+    }
+
+    public class SiteCatalogStatus
+    {
+        public int TotalSites { get; set; }
+        public int CheckedSites { get; set; }
+        public DateTime? LastListRefresh { get; set; }
+        public DateTime? LastDetailsRefresh { get; set; }
+        public bool HasApiKey { get; set; }
     }
 
     public class SiteBrowseItem
@@ -38,6 +71,19 @@ namespace NzbDrone.Core.MetadataSource.Tpdb
         public string Poster { get; set; }
         public string Favicon { get; set; }
         public bool InLibrary { get; set; }
+
+        public string Country { get; set; }
+        public List<string> Categories { get; set; } = new List<string>();
+
+        // active, ended or unknown (not checked yet)
+        public string Status { get; set; } = "unknown";
+
+        // metadata (the metadata source says so) or noNewScenes (worked out from the newest scene)
+        public string StatusReason { get; set; }
+        public int? SceneCount { get; set; }
+        public DateTime? FirstRelease { get; set; }
+        public DateTime? LastRelease { get; set; }
+        public bool DetailsChecked { get; set; }
     }
 
     public class TpdbApiKeyMissingException : NzbDroneClientException
@@ -114,6 +160,20 @@ namespace NzbDrone.Core.MetadataSource.Tpdb
                     InLibrary = libraryIds.Contains(r.TpdbId)
                 }).ToList()
             };
+        }
+
+        public bool HasApiKey => _configService.TpdbApiKey.IsNotNullOrWhiteSpace();
+
+        public SiteBrowsePage FetchListPage(int page, int pageSize)
+        {
+            var apiKey = _configService.TpdbApiKey;
+
+            if (apiKey.IsNullOrWhiteSpace())
+            {
+                throw new TpdbApiKeyMissingException();
+            }
+
+            return Fetch(apiKey, string.Empty, Math.Max(1, page), Math.Clamp(pageSize, 1, MaxPageSize));
         }
 
         private SiteBrowsePage Fetch(string apiKey, string term, int page, int pageSize)

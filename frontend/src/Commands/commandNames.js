@@ -21,3 +21,4 @@ export const SEASON_SEARCH = 'SeasonSearch';
 export const SERIES_SEARCH = 'SeriesSearch';
 export const COMPUTE_VIDEO_HASHES = 'ComputeVideoHashes';
 export const WATCH_FOLDER_SCAN = 'WatchFolderScan';
+export const REFRESH_SITE_CATALOG = 'RefreshSiteCatalog';
