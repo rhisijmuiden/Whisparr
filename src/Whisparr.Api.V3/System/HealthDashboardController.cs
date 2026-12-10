@@ -31,7 +31,8 @@ namespace Whisparr.Api.V3.System
                 Disks = dashboard.Disks,
                 Indexers = dashboard.Indexers,
                 DownloadClients = dashboard.DownloadClients,
-                Checks = dashboard.Checks.ToResource()
+                Checks = dashboard.Checks.ToResource(),
+                AutoImport = dashboard.AutoImport
             };
         }
     }
@@ -45,5 +46,6 @@ namespace Whisparr.Api.V3.System
         public List<ProviderHealth> Indexers { get; set; }
         public List<ProviderHealth> DownloadClients { get; set; }
         public List<HealthResource> Checks { get; set; }
+        public AutoImportHealth AutoImport { get; set; }
     }
 }

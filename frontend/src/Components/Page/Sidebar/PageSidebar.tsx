@@ -110,6 +110,10 @@ const LINKS: SidebarItem[] = [
         title: () => translate('Blocklist'),
         to: '/activity/blocklist',
       },
+      {
+        title: () => translate('AutoImport'),
+        to: '/activity/autoimport',
+      },
     ],
   },
 

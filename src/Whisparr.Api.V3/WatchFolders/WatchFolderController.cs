@@ -1,0 +1,224 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using FluentValidation;
+using Microsoft.AspNetCore.Mvc;
+using NzbDrone.Core.Localization;
+using NzbDrone.Core.MediaFiles.WatchFolders;
+using NzbDrone.Core.Tv;
+using NzbDrone.Core.Validation.Paths;
+using Whisparr.Http;
+using Whisparr.Http.REST;
+using Whisparr.Http.REST.Attributes;
+
+namespace Whisparr.Api.V3.WatchFolders
+{
+    [V3ApiController]
+    public class WatchFolderController : RestController<WatchFolderResource>
+    {
+        private readonly IWatchFolderService _watchFolderService;
+        private readonly IWatchFolderItemRepository _itemRepository;
+        private readonly ISeriesService _seriesService;
+
+        public WatchFolderController(IWatchFolderService watchFolderService,
+                                     IWatchFolderItemRepository itemRepository,
+                                     ISeriesService seriesService,
+                                     ILocalizationService localizationService,
+                                     PathExistsValidator pathExistsValidator,
+                                     MappedNetworkDriveValidator mappedNetworkDriveValidator)
+        {
+            _watchFolderService = watchFolderService;
+            _itemRepository = itemRepository;
+            _seriesService = seriesService;
+
+            SharedValidator.RuleFor(c => c.Path)
+                .Cascade(CascadeMode.Stop)
+                .IsValidPath()
+                .SetValidator(mappedNetworkDriveValidator)
+                .SetValidator(pathExistsValidator)
+                .SetValidator(new SystemFolderValidator())
+                .Must((resource, path) => _watchFolderService.GetPathConflict(path, resource.Id) == null)
+                .WithMessage((resource, path) => localizationService.GetLocalizedString(_watchFolderService.GetPathConflict(path, resource.Id) ?? "WatchFolderInvalidPath"));
+
+            SharedValidator.RuleFor(c => c.ImportMode).IsInEnum();
+        }
+
+        protected override WatchFolderResource GetResourceById(int id)
+        {
+            return ToResource(_watchFolderService.Get(id), CountItems());
+        }
+
+        [HttpGet]
+        [Produces("application/json")]
+        public List<WatchFolderResource> GetAll()
+        {
+            var counts = CountItems();
+
+            return _watchFolderService.All().OrderBy(w => w.Path).Select(w => ToResource(w, counts)).ToList();
+        }
+
+        [RestPostById]
+        [Consumes("application/json")]
+        public ActionResult<WatchFolderResource> Create([FromBody] WatchFolderResource resource)
+        {
+            var model = _watchFolderService.Add(new WatchFolder
+            {
+                Path = resource.Path,
+                Enabled = resource.Enabled,
+                ImportMode = resource.ImportMode,
+                CleanUpFolders = resource.CleanUpFolders
+            });
+
+            return Created(model.Id);
+        }
+
+        [RestPutById]
+        [Consumes("application/json")]
+        public ActionResult<WatchFolderResource> Update([FromBody] WatchFolderResource resource)
+        {
+            var model = _watchFolderService.Get(resource.Id);
+            model.Path = resource.Path;
+            model.Enabled = resource.Enabled;
+            model.ImportMode = resource.ImportMode;
+            model.CleanUpFolders = resource.CleanUpFolders;
+            _watchFolderService.Update(model);
+
+            return Accepted(model.Id);
+        }
+
+        [RestDeleteById]
+        public void Delete(int id)
+        {
+            _watchFolderService.Delete(id);
+        }
+
+        [HttpGet("items")]
+        [Produces("application/json")]
+        public List<WatchFolderItemResource> GetItems(int? watchFolderId = null, WatchFolderItemStatus? status = null)
+        {
+            var folders = _watchFolderService.All().ToDictionary(w => w.Id, w => w.Path);
+            var items = _itemRepository.All()
+                                       .Where(i => !watchFolderId.HasValue || i.WatchFolderId == watchFolderId.Value)
+                                       .Where(i => !status.HasValue || i.Status == status.Value)
+                                       .OrderByDescending(i => i.LastAttempt)
+                                       .Take(1000)
+                                       .ToList();
+
+            var seriesIds = items.Where(i => i.SeriesId.HasValue).Select(i => i.SeriesId.Value).Distinct().ToList();
+            var series = seriesIds.Any()
+                ? _seriesService.GetSeries(seriesIds).ToDictionary(s => s.Id)
+                : new Dictionary<int, NzbDrone.Core.Tv.Series>();
+
+            return items.Select(i => new WatchFolderItemResource
+                                  {
+                                      Id = i.Id,
+                                      WatchFolderId = i.WatchFolderId,
+                                      WatchFolderPath = folders.GetValueOrDefault(i.WatchFolderId),
+                                      Path = i.Path,
+                                      RelativePath = RelativePath(folders.GetValueOrDefault(i.WatchFolderId), i.Path),
+                                      Size = i.Size,
+                                      Status = i.Status,
+                                      Reason = i.Reason,
+                                      Message = i.Message,
+                                      MatchedBy = i.MatchedBy,
+                                      SeriesId = i.SeriesId,
+                                      SeriesTitle = i.SeriesId.HasValue ? series.GetValueOrDefault(i.SeriesId.Value)?.Title : null,
+                                      SeriesTitleSlug = i.SeriesId.HasValue ? series.GetValueOrDefault(i.SeriesId.Value)?.TitleSlug : null,
+                                      Attempts = i.Attempts,
+                                      FirstSeen = i.FirstSeen,
+                                      LastAttempt = i.LastAttempt
+                                  })
+                                  .ToList();
+        }
+
+        // Forget the outcome so the next scan tries the file again right away
+        [HttpDelete("items/{id:int}")]
+        public void ForgetItem(int id)
+        {
+            _itemRepository.Delete(id);
+        }
+
+        private Dictionary<int, Dictionary<WatchFolderItemStatus, int>> CountItems()
+        {
+            return _itemRepository.All()
+                                  .GroupBy(i => i.WatchFolderId)
+                                  .ToDictionary(g => g.Key, g => g.GroupBy(i => i.Status).ToDictionary(s => s.Key, s => s.Count()));
+        }
+
+        private WatchFolderResource ToResource(WatchFolder model, Dictionary<int, Dictionary<WatchFolderItemStatus, int>> counts)
+        {
+            var access = _watchFolderService.CheckAccess(model);
+            var folderCounts = counts.GetValueOrDefault(model.Id) ?? new Dictionary<WatchFolderItemStatus, int>();
+
+            return new WatchFolderResource
+            {
+                Id = model.Id,
+                Path = model.Path,
+                Enabled = model.Enabled,
+                ImportMode = model.ImportMode,
+                CleanUpFolders = model.CleanUpFolders,
+                LastScan = model.LastScan,
+                LastScanError = model.LastScanError,
+                LastScanDetail = model.LastScanDetail,
+                Exists = access.Exists,
+                Readable = access.Readable,
+                Writable = access.Writable,
+                Problem = access.Problem,
+                Imported = folderCounts.GetValueOrDefault(WatchFolderItemStatus.Imported),
+                Waiting = folderCounts.GetValueOrDefault(WatchFolderItemStatus.Waiting),
+                NoMatch = folderCounts.GetValueOrDefault(WatchFolderItemStatus.NoMatch),
+                Rejected = folderCounts.GetValueOrDefault(WatchFolderItemStatus.Rejected),
+                Failed = folderCounts.GetValueOrDefault(WatchFolderItemStatus.Failed)
+            };
+        }
+
+        private static string RelativePath(string root, string path)
+        {
+            if (root == null || path == null || !path.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            {
+                return path;
+            }
+
+            return path.Substring(root.Length).TrimStart('/', '\\');
+        }
+    }
+
+    public class WatchFolderResource : RestResource
+    {
+        public string Path { get; set; }
+        public bool Enabled { get; set; } = true;
+        public WatchFolderImportMode ImportMode { get; set; } = WatchFolderImportMode.Move;
+        public bool CleanUpFolders { get; set; } = true;
+        public DateTime? LastScan { get; set; }
+        public string LastScanError { get; set; }
+        public string LastScanDetail { get; set; }
+        public bool Exists { get; set; }
+        public bool Readable { get; set; }
+        public bool Writable { get; set; }
+        public string Problem { get; set; }
+        public int Imported { get; set; }
+        public int Waiting { get; set; }
+        public int NoMatch { get; set; }
+        public int Rejected { get; set; }
+        public int Failed { get; set; }
+    }
+
+    public class WatchFolderItemResource : RestResource
+    {
+        public int WatchFolderId { get; set; }
+        public string WatchFolderPath { get; set; }
+        public string Path { get; set; }
+        public string RelativePath { get; set; }
+        public long Size { get; set; }
+        public WatchFolderItemStatus Status { get; set; }
+        public string Reason { get; set; }
+        public string Message { get; set; }
+        public string MatchedBy { get; set; }
+        public int? SeriesId { get; set; }
+        public string SeriesTitle { get; set; }
+        public string SeriesTitleSlug { get; set; }
+        public int Attempts { get; set; }
+        public DateTime FirstSeen { get; set; }
+        public DateTime LastAttempt { get; set; }
+    }
+}

@@ -10,6 +10,7 @@ using NzbDrone.Core.Configuration;
 using NzbDrone.Core.DiskSpace;
 using NzbDrone.Core.Download;
 using NzbDrone.Core.Indexers;
+using NzbDrone.Core.MediaFiles.WatchFolders;
 using NzbDrone.Core.RootFolders;
 using NzbDrone.Core.ThingiProvider.Status;
 
@@ -37,6 +38,19 @@ namespace NzbDrone.Core.HealthCheck.Dashboard
         public List<ProviderHealth> Indexers { get; set; } = new List<ProviderHealth>();
         public List<ProviderHealth> DownloadClients { get; set; } = new List<ProviderHealth>();
         public List<HealthCheck> Checks { get; set; } = new List<HealthCheck>();
+        public AutoImportHealth AutoImport { get; set; } = new AutoImportHealth();
+    }
+
+    public class AutoImportHealth
+    {
+        public int Folders { get; set; }
+        public int Imported { get; set; }
+        public int Waiting { get; set; }
+        public int NoMatch { get; set; }
+        public int Rejected { get; set; }
+        public int Failed { get; set; }
+        public DashboardState State { get; set; }
+        public List<WatchFolderItem> RecentProblems { get; set; } = new List<WatchFolderItem>();
     }
 
     public class FolderHealth
@@ -95,6 +109,8 @@ namespace NzbDrone.Core.HealthCheck.Dashboard
         private readonly IDownloadClientFactory _downloadClientFactory;
         private readonly IDownloadClientStatusRepository _downloadClientStatusRepository;
         private readonly IHealthCheckService _healthCheckService;
+        private readonly IWatchFolderService _watchFolderService;
+        private readonly IWatchFolderItemRepository _watchFolderItemRepository;
         private readonly Logger _logger;
 
         public HealthDashboardService(IRootFolderService rootFolderService,
@@ -107,6 +123,8 @@ namespace NzbDrone.Core.HealthCheck.Dashboard
                                       IDownloadClientFactory downloadClientFactory,
                                       IDownloadClientStatusRepository downloadClientStatusRepository,
                                       IHealthCheckService healthCheckService,
+                                      IWatchFolderService watchFolderService,
+                                      IWatchFolderItemRepository watchFolderItemRepository,
                                       Logger logger)
         {
             _rootFolderService = rootFolderService;
@@ -119,6 +137,8 @@ namespace NzbDrone.Core.HealthCheck.Dashboard
             _downloadClientFactory = downloadClientFactory;
             _downloadClientStatusRepository = downloadClientStatusRepository;
             _healthCheckService = healthCheckService;
+            _watchFolderService = watchFolderService;
+            _watchFolderItemRepository = watchFolderItemRepository;
             _logger = logger;
         }
 
@@ -142,6 +162,15 @@ namespace NzbDrone.Core.HealthCheck.Dashboard
             {
                 dashboard.Folders.Add(CheckFolder(_configService.RecycleBin, "RecycleBin", 0));
             }
+
+            var watchFolders = SafeGet(() => _watchFolderService.All().Where(w => w.Enabled).ToList(), "watch folders");
+
+            foreach (var watchFolder in watchFolders)
+            {
+                dashboard.Folders.Add(CheckWatchFolder(watchFolder));
+            }
+
+            dashboard.AutoImport = BuildAutoImport(watchFolders);
 
             dashboard.Disks = SafeGet(() => _diskSpaceService.GetFreeSpace(), "disk space")
                 .Select(d =>
@@ -201,6 +230,7 @@ namespace NzbDrone.Core.HealthCheck.Dashboard
                 .Concat(dashboard.Disks.Select(d => d.State))
                 .Concat(dashboard.Indexers.Select(i => i.State))
                 .Concat(dashboard.DownloadClients.Select(c => c.State))
+                .Append(dashboard.AutoImport.State)
                 .Concat(dashboard.Checks.Select(c => c.Type == HealthCheckResult.Error ? DashboardState.Error : c.Type == HealthCheckResult.Warning ? DashboardState.Warning : DashboardState.Ok))
                 .ToList();
 
@@ -214,6 +244,73 @@ namespace NzbDrone.Core.HealthCheck.Dashboard
             }
 
             return dashboard;
+        }
+
+        private FolderHealth CheckWatchFolder(WatchFolder watchFolder)
+        {
+            var health = new FolderHealth { Path = watchFolder.Path, Kind = "WatchFolder" };
+
+            try
+            {
+                var access = _watchFolderService.CheckAccess(watchFolder);
+                health.Exists = access.Exists;
+                health.Readable = access.Readable;
+                health.Writable = access.Writable;
+
+                if (access.Exists)
+                {
+                    health.FreeSpace = _diskProvider.GetAvailableSpace(watchFolder.Path);
+                    health.TotalSpace = _diskProvider.GetTotalSize(watchFolder.Path);
+                }
+
+                var problem = access.Problem ?? watchFolder.LastScanError;
+                health.Message = problem;
+                health.State = access.Problem != null ? DashboardState.Error :
+                               watchFolder.LastScanError != null ? DashboardState.Warning :
+                               DashboardState.Ok;
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug(ex, "Health dashboard check failed for watch folder '{0}'", watchFolder.Path);
+                health.State = DashboardState.Error;
+                health.Message = "FolderCheckFailed";
+            }
+
+            return health;
+        }
+
+        private AutoImportHealth BuildAutoImport(List<WatchFolder> watchFolders)
+        {
+            var health = new AutoImportHealth { Folders = watchFolders.Count, State = DashboardState.Ok };
+
+            if (!watchFolders.Any())
+            {
+                health.State = DashboardState.Disabled;
+                return health;
+            }
+
+            var ids = watchFolders.Select(w => w.Id).ToHashSet();
+            var items = SafeGet(() => _watchFolderItemRepository.All().Where(i => ids.Contains(i.WatchFolderId)).ToList(), "watch folder items");
+
+            health.Imported = items.Count(i => i.Status == WatchFolderItemStatus.Imported);
+            health.Waiting = items.Count(i => i.Status == WatchFolderItemStatus.Waiting);
+            health.NoMatch = items.Count(i => i.Status == WatchFolderItemStatus.NoMatch);
+            health.Rejected = items.Count(i => i.Status == WatchFolderItemStatus.Rejected);
+            health.Failed = items.Count(i => i.Status == WatchFolderItemStatus.Failed);
+            health.RecentProblems = items.Where(i => i.Status == WatchFolderItemStatus.Failed ||
+                                                     i.Status == WatchFolderItemStatus.NoMatch ||
+                                                     i.Status == WatchFolderItemStatus.Rejected)
+                                         .OrderByDescending(i => i.Status == WatchFolderItemStatus.Failed)
+                                         .ThenByDescending(i => i.LastAttempt)
+                                         .Take(8)
+                                         .ToList();
+
+            // Unmatched files are normal in a collection, failures (permissions, disk) are not
+            health.State = health.Failed > 0 ? DashboardState.Error :
+                           health.NoMatch + health.Rejected > 0 ? DashboardState.Warning :
+                           DashboardState.Ok;
+
+            return health;
         }
 
         private FolderHealth CheckFolder(string path, string kind, long minimumFreeBytes)
