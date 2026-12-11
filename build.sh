@@ -258,7 +258,8 @@ InstallInno()
     ProgressStart "Installing portable Inno Setup"
     
     rm -rf _inno
-    curl -s --output innosetup.exe "https://files.jrsoftware.org/is/6/innosetup-${INNOVERSION:-6.2.0}.exe"
+    local innoversion="${INNOVERSION:-6.7.4}"
+    curl -sL --output innosetup.exe "https://github.com/jrsoftware/issrc/releases/download/is-${innoversion//./_}/innosetup-${innoversion}.exe"
     mkdir _inno
     ./innosetup.exe //portable=1 //silent //currentuser //dir=.\\_inno
     rm innosetup.exe
