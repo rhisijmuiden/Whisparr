@@ -1,8 +1,15 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { AddSeries } from 'App/State/AddSeriesAppState';
 import AppState from 'App/State/AppState';
 import Alert from 'Components/Alert';
+import SelectInput, { SelectInputOption } from 'Components/Form/SelectInput';
 import TextInput from 'Components/Form/TextInput';
 import Icon from 'Components/Icon';
 import Button from 'Components/Link/Button';
@@ -20,6 +27,18 @@ import getErrorMessage from 'Utilities/Object/getErrorMessage';
 import translate from 'Utilities/String/translate';
 import AddNewSeriesSearchResult from './AddNewSeriesSearchResult';
 import styles from './AddNewSeries.css';
+
+type StatusFilter = '' | 'continuing' | 'ended';
+
+function countValues(values: string[]) {
+  const counts = new Map<string, number>();
+
+  values.forEach((v) => counts.set(v, (counts.get(v) ?? 0) + 1));
+
+  return [...counts.entries()].sort(
+    (a, b) => b[1] - a[1] || a[0].localeCompare(b[0])
+  );
+}
 
 interface AddNewSeriesProps {
   defaultSeriesType?: string;
@@ -77,6 +96,73 @@ function AddNewSeries({ defaultSeriesType }: AddNewSeriesProps) {
     setTerm(initialTerm);
   }, [initialTerm]);
 
+  const [language, setLanguage] = useState('');
+  const [category, setCategory] = useState('');
+  const [status, setStatus] = useState<StatusFilter>('');
+
+  const languageOptions = useMemo<SelectInputOption[]>(
+    () => [
+      { key: '', value: translate('AllLanguages') },
+      ...countValues(
+        data
+          .map((s) => s.originalLanguage?.name)
+          .filter((n): n is string => !!n)
+      ).map(([name, count]) => ({ key: name, value: `${name} (${count})` })),
+    ],
+    [data]
+  );
+
+  const categoryOptions = useMemo<SelectInputOption[]>(
+    () => [
+      { key: '', value: translate('AllCategories') },
+      ...countValues(data.flatMap((s) => s.genres ?? [])).map(
+        ([name, count]) => ({ key: name, value: `${name} (${count})` })
+      ),
+    ],
+    [data]
+  );
+
+  const statusOptions = useMemo<SelectInputOption[]>(
+    () => [
+      { key: '', value: translate('All') },
+      { key: 'continuing', value: translate('SiteStatusActive') },
+      { key: 'ended', value: translate('SiteStatusEnded') },
+    ],
+    []
+  );
+
+  const results = useMemo(
+    () =>
+      data.filter(
+        (s) =>
+          (!language || s.originalLanguage?.name === language) &&
+          (!category || (s.genres ?? []).includes(category)) &&
+          (!status || (status === 'ended') === s.ended)
+      ),
+    [data, language, category, status]
+  );
+
+  const hasFilters = !!language || !!category || !!status;
+
+  const handleFilterChange = useCallback(
+    ({ name, value }: InputChanged<string>) => {
+      if (name === 'language') {
+        setLanguage(value);
+      } else if (name === 'category') {
+        setCategory(value);
+      } else {
+        setStatus(value as StatusFilter);
+      }
+    },
+    []
+  );
+
+  const handleResetFiltersPress = useCallback(() => {
+    setLanguage('');
+    setCategory('');
+    setStatus('');
+  }, []);
+
   return (
     <PageContent title={translate('AddNewSite')}>
       <PageContentBody>
@@ -115,9 +201,65 @@ function AddNewSeries({ defaultSeriesType }: AddNewSeriesProps) {
           </div>
         ) : null}
 
-        {!isFetching && !error && !!data.length ? (
+        {!isFetching && !error && data.length > 1 ? (
+          <div className={styles.filterBar}>
+            <label className={styles.filter}>
+              <span className={styles.filterLabel}>
+                {translate('Language')}
+              </span>
+              <SelectInput
+                name="language"
+                value={language}
+                values={languageOptions}
+                onChange={handleFilterChange}
+              />
+            </label>
+
+            <label className={styles.filter}>
+              <span className={styles.filterLabel}>
+                {translate('Category')}
+              </span>
+              <SelectInput
+                name="category"
+                value={category}
+                values={categoryOptions}
+                onChange={handleFilterChange}
+              />
+            </label>
+
+            <label className={styles.filter}>
+              <span className={styles.filterLabel}>{translate('Status')}</span>
+              <SelectInput
+                name="status"
+                value={status}
+                values={statusOptions}
+                onChange={handleFilterChange}
+              />
+            </label>
+
+            <div className={styles.filterSummary}>
+              {translate('FilteredResults', {
+                shown: results.length,
+                total: data.length,
+              })}
+              {hasFilters ? (
+                <Button onPress={handleResetFiltersPress}>
+                  <Icon name={icons.REMOVE} /> {translate('ResetFilters')}
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        {!isFetching && !error && !!data.length && !results.length ? (
+          <div className={styles.message}>
+            {translate('NoSitesMatchFilters')}
+          </div>
+        ) : null}
+
+        {!isFetching && !error && !!results.length ? (
           <div className={styles.searchResults}>
-            {data.map((item) => {
+            {results.map((item) => {
               return <AddNewSeriesSearchResult key={item.tvdbId} {...item} />;
             })}
           </div>

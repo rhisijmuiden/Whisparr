@@ -57,7 +57,8 @@ namespace NzbDrone.Core.Tv
 
     public interface ISiteFolderMoveService
     {
-        SiteFolderMovePreview Preview(int seriesId, string rootFolderPath, string folderName);
+        SiteFolderMovePreview Preview(int seriesId, string rootFolderPath, string folderName, bool includeSize = true);
+        List<SiteFolderMovePreview> PreviewBulk(List<int> seriesIds, string rootFolderPath);
         SiteFolderMoveResult Move(int seriesId, string rootFolderPath, string folderName, bool moveFiles = true);
         List<Series> GetSitesOutsideRootFolders();
     }
@@ -86,7 +87,7 @@ namespace NzbDrone.Core.Tv
             _logger = logger;
         }
 
-        public SiteFolderMovePreview Preview(int seriesId, string rootFolderPath, string folderName)
+        public SiteFolderMovePreview Preview(int seriesId, string rootFolderPath, string folderName, bool includeSize = true)
         {
             var series = _seriesService.GetSeries(seriesId);
             var rootFolders = _rootFolderService.All().Select(r => r.Path).ToList();
@@ -107,7 +108,7 @@ namespace NzbDrone.Core.Tv
 
             preview.SourceExists = series.Path.IsPathValid(PathValidationType.CurrentOs) && _diskProvider.FolderExists(series.Path);
 
-            if (preview.SourceExists)
+            if (preview.SourceExists && includeSize)
             {
                 try
                 {
@@ -120,7 +121,7 @@ namespace NzbDrone.Core.Tv
                     _logger.Debug(ex, "Unable to read size of '{0}'", series.Path);
                 }
             }
-            else
+            else if (!preview.SourceExists)
             {
                 preview.Warnings.Add(SiteFolderMoveProblem.SourceMissing);
             }
@@ -205,6 +206,27 @@ namespace NzbDrone.Core.Tv
             }
 
             return preview;
+        }
+
+        public List<SiteFolderMovePreview> PreviewBulk(List<int> seriesIds, string rootFolderPath)
+        {
+            // Sizes are skipped here: reading every file of many sites would make the preview slow.
+            var previews = seriesIds.Distinct()
+                                    .Select(id => Preview(id, rootFolderPath, null, false))
+                                    .ToList();
+
+            // Two selected sites must not end up in the same folder.
+            foreach (var group in previews.Where(p => p.DestinationPath != null)
+                                          .GroupBy(p => p.DestinationPath.ToLowerInvariant())
+                                          .Where(g => g.Count() > 1))
+            {
+                foreach (var preview in group.Where(p => !p.Problems.Contains(SiteFolderMoveProblem.DestinationUsedByOtherSite)))
+                {
+                    preview.Problems.Add(SiteFolderMoveProblem.DestinationUsedByOtherSite);
+                }
+            }
+
+            return previews;
         }
 
         public SiteFolderMoveResult Move(int seriesId, string rootFolderPath, string folderName, bool moveFiles = true)

@@ -343,6 +343,13 @@ namespace NzbDrone.Core.Configuration
             set { SetValue("RejectDuplicateVideos", value); }
         }
 
+        public bool AutoRemoveSmallerDuplicates
+        {
+            get { return GetValueBoolean("AutoRemoveSmallerDuplicates", false); }
+
+            set { SetValue("AutoRemoveSmallerDuplicates", value); }
+        }
+
         public string ShortDateFormat
         {
             get { return GetValue("ShortDateFormat", "MMM D YYYY"); }

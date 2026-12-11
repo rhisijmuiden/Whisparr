@@ -126,5 +126,22 @@ namespace NzbDrone.Core.Test.TvTests
             result.CommandId.Should().BeNull();
             Mocker.GetMock<ISeriesService>().Verify(v => v.UpdateSeries(It.IsAny<Series>(), It.IsAny<bool>(), It.IsAny<bool>()), Times.Never());
         }
+
+        [Test]
+        public void bulk_preview_should_flag_two_sites_moving_into_the_same_folder()
+        {
+            var other = Builder<Series>.CreateNew()
+                                       .With(s => s.Id = 2)
+                                       .With(s => s.Path = Path.Combine(_otherRoot, "Czech Garden Party 2"))
+                                       .Build();
+
+            Mocker.GetMock<ISeriesService>().Setup(s => s.GetSeries(2)).Returns(other);
+
+            var previews = Subject.PreviewBulk(new List<int> { 1, 2 }, _root);
+
+            previews.Should().HaveCount(2);
+            previews.Should().OnlyContain(p => p.Problems.Contains(SiteFolderMoveProblem.DestinationUsedByOtherSite));
+            previews.Should().OnlyContain(p => p.SourceSize == 0);
+        }
     }
 }

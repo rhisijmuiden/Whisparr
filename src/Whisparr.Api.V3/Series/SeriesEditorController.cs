@@ -17,9 +17,11 @@ namespace Whisparr.Api.V3.Series
         private readonly IManageCommandQueue _commandQueueManager;
         private readonly IEpisodeMonitoredService _episodeMonitoredService;
         private readonly SeriesEditorValidator _seriesEditorValidator;
+        private readonly ISiteFolderMoveService _siteFolderMoveService;
 
-        public SeriesEditorController(ISeriesService seriesService, IManageCommandQueue commandQueueManager, IEpisodeMonitoredService episodeMonitoredService, SeriesEditorValidator seriesEditorValidator)
+        public SeriesEditorController(ISeriesService seriesService, IManageCommandQueue commandQueueManager, IEpisodeMonitoredService episodeMonitoredService, SeriesEditorValidator seriesEditorValidator, ISiteFolderMoveService siteFolderMoveService)
         {
+            _siteFolderMoveService = siteFolderMoveService;
             _seriesService = seriesService;
             _commandQueueManager = commandQueueManager;
             _episodeMonitoredService = episodeMonitoredService;
@@ -32,6 +34,18 @@ namespace Whisparr.Api.V3.Series
         {
             var seriesToUpdate = _seriesService.GetSeries(resource.SeriesIds);
             var seriesToMove = new List<BulkMoveSeries>();
+
+            // When files are moved, leave sites that can't be moved safely (destination has files,
+            // clash with another site, not enough space...) where they are instead of half-moving them.
+            var blockedFromMove = new HashSet<int>();
+
+            if (resource.MoveFiles && resource.RootFolderPath.IsNotNullOrWhiteSpace())
+            {
+                blockedFromMove = _siteFolderMoveService.PreviewBulk(resource.SeriesIds, resource.RootFolderPath)
+                                                        .Where(p => !p.CanMove)
+                                                        .Select(p => p.SeriesId)
+                                                        .ToHashSet();
+            }
 
             foreach (var series in seriesToUpdate)
             {
@@ -67,7 +81,7 @@ namespace Whisparr.Api.V3.Series
                     series.SeriesType = resource.SeriesType.Value;
                 }
 
-                if (resource.RootFolderPath.IsNotNullOrWhiteSpace())
+                if (resource.RootFolderPath.IsNotNullOrWhiteSpace() && !blockedFromMove.Contains(series.Id))
                 {
                     series.RootFolderPath = resource.RootFolderPath;
                     seriesToMove.Add(new BulkMoveSeries

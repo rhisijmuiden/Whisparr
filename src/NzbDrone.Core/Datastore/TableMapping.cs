@@ -27,6 +27,7 @@ using NzbDrone.Core.Languages;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.WatchFolders;
 using NzbDrone.Core.Messaging.Commands;
+using NzbDrone.Core.MetadataSource.SiteCatalog;
 using NzbDrone.Core.Notifications;
 using NzbDrone.Core.Organizer;
 using NzbDrone.Core.Parser.Model;
@@ -149,6 +150,8 @@ namespace NzbDrone.Core.Datastore
             Mapper.Entity<WatchFolder>("WatchFolders").RegisterModel();
             Mapper.Entity<WatchFolderItem>("WatchFolderItems").RegisterModel();
             Mapper.Entity<WatchFolderRule>("WatchFolderRules").RegisterModel();
+
+            Mapper.Entity<SiteCatalogEntry>("SiteCatalog").RegisterModel();
             Mapper.Entity<Tag>("Tags").RegisterModel();
             Mapper.Entity<ReleaseProfile>("ReleaseProfiles").RegisterModel();
 
