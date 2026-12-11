@@ -170,6 +170,17 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Aggregation.Aggregators
 
                     if (episode == null)
                     {
+                        // Title unknown, but the performers in the name point at one scene of this site
+                        episode = SceneTitleMatcher.FindByPerformersOnly(episodes, airDate, 1, names);
+
+                        if (episode != null)
+                        {
+                            _logger.Debug("Matched '{0}' to scene '{1}' ({2}) by performers", localEpisode.Path, episode.Title, episode.AirDate);
+                        }
+                    }
+
+                    if (episode == null)
+                    {
                         localEpisode.CandidateEpisodes = titleMatch.Candidates.Any() ? titleMatch.Candidates : sameDay;
                     }
                 }
