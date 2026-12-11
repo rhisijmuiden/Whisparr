@@ -104,13 +104,16 @@ function Build-Package {
         Copy-Item '_output\net10.0-windows\win-x64\publish\*' $pkg -Recurse -Force
         Remove-Item "$pkg\Whisparr.Mono.*", "$pkg\Mono.Posix.NETStandard.*", "$pkg\libMonoPosixHelper.*" -ErrorAction SilentlyContinue
         Copy-Item "$pkg\Whisparr.Windows.*" "$pkg\Whisparr.Update"
-        return $pkg
     } finally {
         Pop-Location
     }
 }
 
-if (-not $Source) { $Source = Build-Package }
+if (-not $Source) {
+    # Native tools write to the pipeline; keep that out of the function result.
+    Build-Package | Out-Host
+    $Source = Join-Path $repo '_artifacts\win-x64\net10.0\Whisparr'
+}
 $Source = (Resolve-Path $Source).Path
 if (-not (Test-Path (Join-Path $Source 'Whisparr.Console.exe'))) { throw "Whisparr.Console.exe not found in $Source" }
 
