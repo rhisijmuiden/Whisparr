@@ -6,6 +6,7 @@ import ModalContent from 'Components/Modal/ModalContent';
 import ModalFooter from 'Components/Modal/ModalFooter';
 import ModalHeader from 'Components/Modal/ModalHeader';
 import { kinds, sizes } from 'Helpers/Props';
+import BulkMovePreview from 'Series/MoveFolder/BulkMovePreview';
 import translate from 'Utilities/String/translate';
 import styles from './MoveSeriesModal.css';
 
@@ -13,6 +14,7 @@ interface MoveSeriesModalProps {
   originalPath?: string;
   destinationPath?: string;
   destinationRootFolder?: string;
+  seriesIds?: number[];
   isOpen: boolean;
   onModalClose: () => void;
   onSavePress: () => void;
@@ -23,6 +25,7 @@ function MoveSeriesModal({
   originalPath,
   destinationPath,
   destinationRootFolder,
+  seriesIds,
   isOpen,
   onModalClose,
   onSavePress,
@@ -37,7 +40,7 @@ function MoveSeriesModal({
   return (
     <Modal
       isOpen={isOpen}
-      size={sizes.MEDIUM}
+      size={seriesIds?.length ? sizes.LARGE : sizes.MEDIUM}
       closeOnBackgroundClick={false}
       onModalClose={onModalClose}
     >
@@ -57,6 +60,13 @@ function MoveSeriesModal({
                 destinationPath,
               })
             : null}
+
+          {isOpen && destinationRootFolder && seriesIds?.length ? (
+            <BulkMovePreview
+              seriesIds={seriesIds}
+              rootFolderPath={destinationRootFolder}
+            />
+          ) : null}
         </ModalBody>
 
         <ModalFooter>

@@ -333,6 +333,7 @@ function EditSeriesModalContent(props: EditSeriesModalContentProps) {
       <MoveSeriesModal
         isOpen={isConfirmMoveModalOpen}
         destinationRootFolder={rootFolderPath}
+        seriesIds={seriesIds}
         onModalClose={onCancelPress}
         onSavePress={onDoNotMoveSeriesPress}
         onMoveSeriesPress={onMoveSeriesPress}

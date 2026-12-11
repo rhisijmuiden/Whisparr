@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using Microsoft.AspNetCore.Mvc;
 using NzbDrone.Core.Tv;
@@ -10,6 +11,12 @@ namespace Whisparr.Api.V3.Series
         public string RootFolderPath { get; set; }
         public string FolderName { get; set; }
         public bool MoveFiles { get; set; } = true;
+    }
+
+    public class SiteFolderBulkMovePreviewRequest
+    {
+        public List<int> SeriesIds { get; set; } = new List<int>();
+        public string RootFolderPath { get; set; }
     }
 
     public class SiteFolderMoveResponse
@@ -57,6 +64,14 @@ namespace Whisparr.Api.V3.Series
             }
 
             return Accepted(response);
+        }
+
+        [HttpPost("bulk-preview")]
+        [Consumes("application/json")]
+        [Produces("application/json")]
+        public List<SiteFolderMovePreview> GetBulkPreview([FromBody] SiteFolderBulkMovePreviewRequest request)
+        {
+            return _siteFolderMoveService.PreviewBulk(request.SeriesIds, request.RootFolderPath);
         }
 
         [HttpGet("outside-root")]
