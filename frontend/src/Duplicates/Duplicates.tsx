@@ -32,6 +32,7 @@ interface DuplicateEpisode {
 
 interface DuplicateFile {
   id: number;
+  keep: boolean;
   seriesId: number;
   seriesTitle?: string;
   titleSlug?: string;
@@ -44,8 +45,10 @@ interface DuplicateFile {
 }
 
 interface DuplicateGroup {
-  osHash: string;
+  osHash?: string;
   size: number;
+  match: string;
+  savings: number;
   files: DuplicateFile[];
 }
 
@@ -57,28 +60,52 @@ function Duplicates() {
   const [fileToDelete, setFileToDelete] = useState<DuplicateFile | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [isConfirmingCleanup, setIsConfirmingCleanup] = useState(false);
 
   const isHashing = useSelector(
     createCommandExecutingSelector(commandNames.COMPUTE_VIDEO_HASHES)
   );
   const wasHashing = usePrevious(isHashing);
 
+  const isCleaning = useSelector(
+    createCommandExecutingSelector(commandNames.REMOVE_SMALLER_DUPLICATES)
+  );
+  const wasCleaning = usePrevious(isCleaning);
+
   const { data, isFetching, error } = useApiQuery<DuplicateGroup[]>({
     path: PATH,
   });
 
   useEffect(() => {
-    if (wasHashing && !isHashing) {
+    if ((wasHashing && !isHashing) || (wasCleaning && !isCleaning)) {
       queryClient.invalidateQueries({ queryKey: [PATH] });
     }
-  }, [wasHashing, isHashing, queryClient]);
+  }, [wasHashing, isHashing, wasCleaning, isCleaning, queryClient]);
 
   const groups = useMemo(() => data ?? [], [data]);
 
   const wasted = useMemo(
-    () => groups.reduce((acc, g) => acc + g.size * (g.files.length - 1), 0),
+    () => groups.reduce((acc, g) => acc + g.savings, 0),
     [groups]
   );
+
+  const removableCount = useMemo(
+    () => groups.reduce((acc, g) => acc + g.files.length - 1, 0),
+    [groups]
+  );
+
+  const handleCleanupPress = useCallback(() => {
+    setIsConfirmingCleanup(true);
+  }, []);
+
+  const handleConfirmCleanup = useCallback(() => {
+    setIsConfirmingCleanup(false);
+    dispatch(executeCommand({ name: commandNames.REMOVE_SMALLER_DUPLICATES }));
+  }, [dispatch]);
+
+  const handleCancelCleanup = useCallback(() => {
+    setIsConfirmingCleanup(false);
+  }, []);
 
   const handleScanPress = useCallback(() => {
     dispatch(executeCommand({ name: commandNames.COMPUTE_VIDEO_HASHES }));
@@ -127,6 +154,14 @@ function Duplicates() {
             iconName={icons.REFRESH}
             isSpinning={isHashing}
             onPress={handleScanPress}
+          />
+
+          <PageToolbarButton
+            label={translate('RemoveSmallerDuplicates')}
+            iconName={icons.DELETE}
+            isSpinning={isCleaning}
+            isDisabled={!removableCount || isHashing}
+            onPress={handleCleanupPress}
           />
         </PageToolbarSection>
       </PageToolbar>
@@ -180,18 +215,25 @@ function Duplicates() {
         ) : null}
 
         {groups.map((group) => (
-          <div key={group.osHash} className={styles.group}>
+          <div key={group.files[0].id} className={styles.group}>
             <div className={styles.groupHeader}>
               <span>
-                {translate('DuplicateGroupTitle', {
-                  count: group.files.length,
-                  size: formatBytes(group.size),
-                })}
+                {group.match.toLowerCase() === 'samescene'
+                  ? translate('DuplicateSceneGroupTitle', {
+                      count: group.files.length,
+                      size: formatBytes(group.savings),
+                    })
+                  : translate('DuplicateGroupTitle', {
+                      count: group.files.length,
+                      size: formatBytes(group.size),
+                    })}
               </span>
-              <span className={styles.hash}>oshash {group.osHash}</span>
+              {group.osHash ? (
+                <span className={styles.hash}>oshash {group.osHash}</span>
+              ) : null}
             </div>
 
-            {group.files.map((file, index) => (
+            {group.files.map((file) => (
               <div key={file.id} className={styles.file}>
                 <div className={styles.fileInfo}>
                   <div className={styles.site}>
@@ -216,9 +258,14 @@ function Duplicates() {
                 </div>
 
                 <div className={styles.fileActions}>
-                  {index === 0 ? (
-                    <Label kind={kinds.SUCCESS}>{translate('Oldest')}</Label>
-                  ) : null}
+                  {file.keep ? (
+                    <Label kind={kinds.SUCCESS}>{translate('Keep')}</Label>
+                  ) : (
+                    <Label kind={kinds.WARNING}>
+                      {translate('WillBeRemoved')}
+                    </Label>
+                  )}
+                  <Label>{formatBytes(file.size)}</Label>
                   {file.quality ? <Label>{file.quality}</Label> : null}
                   <Button
                     kind={kinds.DANGER}
@@ -243,6 +290,19 @@ function Duplicates() {
           isSpinning={isDeleting}
           onConfirm={handleConfirmDelete}
           onCancel={handleCancelDelete}
+        />
+
+        <ConfirmModal
+          isOpen={isConfirmingCleanup}
+          kind={kinds.DANGER}
+          title={translate('RemoveSmallerDuplicates')}
+          message={translate('RemoveSmallerDuplicatesMessage', {
+            count: removableCount,
+            size: formatBytes(wasted),
+          })}
+          confirmLabel={translate('Delete')}
+          onConfirm={handleConfirmCleanup}
+          onCancel={handleCancelCleanup}
         />
       </PageContentBody>
     </PageContent>

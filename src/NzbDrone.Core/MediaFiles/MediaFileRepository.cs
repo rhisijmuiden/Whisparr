@@ -16,6 +16,7 @@ namespace NzbDrone.Core.MediaFiles
         List<EpisodeFile> GetFilesByOsHash(string osHash);
         List<EpisodeFile> GetFilesWithoutOsHash(int limit);
         List<EpisodeFile> GetFilesWithDuplicateOsHash();
+        List<EpisodeFile> GetFilesWithoutEpisodes();
     }
 
     public class MediaFileRepository : BasicRepository<EpisodeFile>, IMediaFileRepository
@@ -71,6 +72,13 @@ namespace NzbDrone.Core.MediaFiles
         {
             // Only pull the rows that share a hash with another file, the library can hold tens of thousands of files.
             var builder = Builder().Where($"\"{_table}\".\"OsHash\" IN (SELECT \"OsHash\" FROM \"{_table}\" WHERE \"OsHash\" IS NOT NULL AND \"OsHash\" != '' GROUP BY \"OsHash\" HAVING COUNT(*) > 1)");
+
+            return Query(builder).ToList();
+        }
+
+        public List<EpisodeFile> GetFilesWithoutEpisodes()
+        {
+            var builder = Builder().Where($"\"{_table}\".\"Id\" NOT IN (SELECT \"EpisodeFileId\" FROM \"Episodes\" WHERE \"EpisodeFileId\" > 0)");
 
             return Query(builder).ToList();
         }

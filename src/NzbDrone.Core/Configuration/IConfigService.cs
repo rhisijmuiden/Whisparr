@@ -66,6 +66,7 @@ namespace NzbDrone.Core.Configuration
         string StashDbUrl { get; set; }
         int MetadataCacheMinutes { get; set; }
         bool RejectDuplicateVideos { get; set; }
+        bool AutoRemoveSmallerDuplicates { get; set; }
 
         string LongDateFormat { get; set; }
         string TimeFormat { get; set; }

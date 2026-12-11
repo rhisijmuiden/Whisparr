@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using FizzWare.NBuilder;
 using FluentAssertions;
 using NUnit.Framework;
@@ -71,6 +72,31 @@ namespace NzbDrone.Core.Test.MediaFiles
 
             removedItems.Should().HaveCount(0);
             nonRemovedItems.Should().HaveCount(1);
+        }
+
+        [Test]
+        public void should_get_files_without_episodes()
+        {
+            var files = Builder<EpisodeFile>.CreateListOfSize(3)
+                .All()
+                .With(c => c.Id = 0)
+                .With(c => c.SeriesId = _series1.Id)
+                .With(c => c.Quality = new QualityModel(Quality.Bluray1080p))
+                .With(c => c.Languages = new List<Language> { Language.English })
+                .BuildListOfNew();
+
+            Db.InsertMany(files);
+            files = Subject.GetFilesBySeries(_series1.Id);
+
+            var episode = Builder<Episode>.CreateNew()
+                .With(e => e.Id = 0)
+                .With(e => e.SeriesId = _series1.Id)
+                .With(e => e.EpisodeFileId = files[0].Id)
+                .BuildNew();
+
+            Db.Insert(episode);
+
+            Subject.GetFilesWithoutEpisodes().Select(f => f.Id).Should().BeEquivalentTo(new[] { files[1].Id, files[2].Id });
         }
     }
 }
