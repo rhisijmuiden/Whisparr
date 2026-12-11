@@ -27,6 +27,9 @@ namespace NzbDrone.Core.MetadataSource.SkyHook.Resource
 
         public string Network { get; set; }
         public string OriginalLanguage { get; set; }
+
+        // Not always sent by the metadata server, used by Browse Sites when it is
+        public string Country { get; set; }
         public List<string> Genres { get; set; }
         public List<string> Types { get; set; }
 

@@ -19,7 +19,7 @@ using NzbDrone.Core.Tv;
 
 namespace NzbDrone.Core.MetadataSource.SkyHook
 {
-    public class SkyHookProxy : IProvideSeriesInfo, ISearchForNewSeries
+    public class SkyHookProxy : IProvideSeriesInfo, ISearchForNewSeries, IProvideSiteSummary
     {
         private readonly IHttpClient _httpClient;
         private readonly Logger _logger;
@@ -72,6 +72,49 @@ namespace NzbDrone.Core.MetadataSource.SkyHook
             var series = MapSeries(resource);
 
             return new Tuple<Series, List<Episode>>(series, episodes.ToList());
+        }
+
+        public SiteSummary GetSiteSummary(int tpdbId)
+        {
+            return MapSiteSummary(FetchSite(tpdbId));
+        }
+
+        public static SiteSummary MapSiteSummary(ShowResource show)
+        {
+            var releases = (show.Episodes ?? new List<EpisodeResource>())
+                .Select(e => ParseReleaseDate(e.ReleaseDate))
+                .Where(d => d.HasValue)
+                .Select(d => d.Value)
+                .ToList();
+
+            return new SiteSummary
+            {
+                TpdbId = show.ForeignId,
+                Status = show.Status,
+                Country = show.Country,
+                OriginalLanguage = show.OriginalLanguage,
+                Network = show.Network,
+                Genres = show.Genres ?? new List<string>(),
+                Types = show.Types ?? new List<string>(),
+                SceneCount = show.Episodes?.Count ?? 0,
+                FirstRelease = releases.Count > 0 ? releases.Min() : null,
+                LastRelease = releases.Count > 0 ? releases.Max() : null
+            };
+        }
+
+        private static DateTime? ParseReleaseDate(string value)
+        {
+            if (value.IsNullOrWhiteSpace())
+            {
+                return null;
+            }
+
+            if (DateTime.TryParse(value, DateTimeFormatInfo.InvariantInfo, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var date))
+            {
+                return date;
+            }
+
+            return null;
         }
 
         private ShowResource FetchSite(int tvdbSeriesId)

@@ -3,6 +3,7 @@ using System.Linq;
 using Microsoft.AspNetCore.Mvc;
 using NzbDrone.Core.MediaCover;
 using NzbDrone.Core.MetadataSource;
+using NzbDrone.Core.MetadataSource.SiteCatalog;
 using NzbDrone.Core.Organizer;
 using NzbDrone.Core.SeriesStats;
 using Whisparr.Http;
@@ -15,9 +16,11 @@ namespace Whisparr.Api.V3.Series
         private readonly ISearchForNewSeries _searchProxy;
         private readonly IBuildFileNames _fileNameBuilder;
         private readonly IMapCoversToLocal _coverMapper;
+        private readonly ISiteCatalogService _siteCatalog;
 
-        public SeriesLookupController(ISearchForNewSeries searchProxy, IBuildFileNames fileNameBuilder, IMapCoversToLocal coverMapper)
+        public SeriesLookupController(ISearchForNewSeries searchProxy, IBuildFileNames fileNameBuilder, IMapCoversToLocal coverMapper, ISiteCatalogService siteCatalog)
         {
+            _siteCatalog = siteCatalog;
             _searchProxy = searchProxy;
             _fileNameBuilder = fileNameBuilder;
             _coverMapper = coverMapper;
@@ -27,6 +30,17 @@ namespace Whisparr.Api.V3.Series
         public IEnumerable<SeriesResource> Search([FromQuery] string term)
         {
             var tvDbResults = _searchProxy.SearchForNewSeries(term);
+            var catalog = _siteCatalog.GetEntries(tvDbResults.Select(s => s.TvdbId));
+
+            // Search results often come without genres, the site catalog may already know them (used by the category filter)
+            foreach (var result in tvDbResults.Where(s => s.Id == 0 && (s.Genres == null || s.Genres.Count == 0)))
+            {
+                if (catalog.TryGetValue(result.TvdbId, out var entry) && entry.Categories?.Count > 0)
+                {
+                    result.Genres = entry.Categories.ToList();
+                }
+            }
+
             return MapToResource(tvDbResults);
         }
 
