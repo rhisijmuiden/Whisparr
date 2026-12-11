@@ -70,7 +70,7 @@ const PROBLEM_KEYS: Record<string, string> = {
   MoveAlreadyQueued: 'MoveSiteFolderProblemMoveAlreadyQueued',
 };
 
-function problemText(code: string) {
+export function problemText(code: string) {
   const key = PROBLEM_KEYS[code];
 
   return key ? translate(key) : code;

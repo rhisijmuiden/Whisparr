@@ -1,0 +1,51 @@
+.preview {
+  margin-top: 16px;
+}
+
+.list {
+  overflow-y: auto;
+  max-height: 360px;
+  border: 1px solid var(--borderColor);
+  border-radius: 8px;
+}
+
+.row {
+  display: flex;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--borderColor);
+  gap: 10px;
+}
+
+.row:last-child {
+  border-bottom: none;
+}
+
+.ok {
+  margin-top: 3px;
+  color: var(--successColor);
+}
+
+.blocked {
+  margin-top: 3px;
+  color: var(--dangerColor);
+}
+
+.details {
+  min-width: 0;
+}
+
+.title {
+  font-weight: 600;
+}
+
+.path {
+  color: var(--helpTextColor);
+  word-break: break-all;
+  font-size: 12px;
+  font-family: $monoSpaceFontFamily;
+}
+
+.problem {
+  color: var(--dangerColor);
+  font-size: 13px;
+}

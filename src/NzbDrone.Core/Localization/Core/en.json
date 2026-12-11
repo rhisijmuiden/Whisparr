@@ -2447,5 +2447,6 @@
   "MoveSiteFolderProblemNotEnoughSpace": "Not enough free space on the destination drive",
   "MoveSiteFolderProblemMoveAlreadyQueued": "A move for this site is already running",
   "SiteOutsideRootFolderAlert": "This site's folder is outside your root folders.",
-  "SiteOutsideRootFolderHealthCheckMessage": "{count} site(s) are outside your root folders: {sites}. Open the site and use Move folder."
+  "SiteOutsideRootFolderHealthCheckMessage": "{count} site(s) are outside your root folders: {sites}. Open the site and use Move folder.",
+  "BulkMoveSummary": "{movable} of {total} sites will be moved. {skipped} are skipped and keep their current folder."
 }
