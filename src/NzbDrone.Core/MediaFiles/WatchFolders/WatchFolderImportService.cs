@@ -21,6 +21,9 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
         public static readonly TimeSpan FailedRetry = TimeSpan.FromHours(1);
         public static readonly TimeSpan KeepImported = TimeSpan.FromDays(30);
 
+        // A site that was just added has no scenes until its first refresh is done
+        public static readonly TimeSpan NewSiteRefreshWait = TimeSpan.FromHours(12);
+
         private static readonly HashSet<string> SkippedFolderNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "@eaDir", "#recycle", "#snapshot", "$RECYCLE.BIN", "System Volume Information", ".Trash", ".Trashes", "lost+found"
@@ -36,6 +39,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
         private readonly IWatchFolderRepository _watchFolderRepository;
         private readonly IWatchFolderItemRepository _itemRepository;
         private readonly IWatchFolderSeriesResolver _seriesResolver;
+        private readonly IWatchFolderSiteAdder _siteAdder;
         private readonly IDownloadedEpisodesImportService _importService;
         private readonly IDiskScanService _diskScanService;
         private readonly IDiskProvider _diskProvider;
@@ -45,6 +49,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
                                         IWatchFolderRepository watchFolderRepository,
                                         IWatchFolderItemRepository itemRepository,
                                         IWatchFolderSeriesResolver seriesResolver,
+                                        IWatchFolderSiteAdder siteAdder,
                                         IDownloadedEpisodesImportService importService,
                                         IDiskScanService diskScanService,
                                         IDiskProvider diskProvider,
@@ -54,6 +59,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             _watchFolderRepository = watchFolderRepository;
             _itemRepository = itemRepository;
             _seriesResolver = seriesResolver;
+            _siteAdder = siteAdder;
             _importService = importService;
             _diskScanService = diskScanService;
             _diskProvider = diskProvider;
@@ -62,6 +68,8 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
 
         public void Execute(WatchFolderScanCommand message)
         {
+            _siteAdder.StartScan();
+
             foreach (var watchFolder in _watchFolderService.All().Where(w => w.Enabled))
             {
                 try
@@ -233,9 +241,33 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             {
                 var match = _seriesResolver.Resolve(watchFolder.Path, file);
 
+                if (match.Series == null && watchFolder.AutoAddSites)
+                {
+                    var added = _siteAdder.TryAddSite(watchFolder, file);
+
+                    if (added != null)
+                    {
+                        var waiting = Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Waiting, "WatchFolderReasonSiteAdded", added.Series.Title, countAttempt: false);
+                        waiting.SeriesId = added.Series.Id;
+                        waiting.MatchedBy = $"AutoAdded:{added.FoundBy}";
+
+                        return waiting;
+                    }
+                }
+
                 if (match.Series == null)
                 {
                     return Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.NoMatch, "WatchFolderReasonNoSiteMatch", string.Join(", ", match.Tried));
+                }
+
+                if (match.Series.LastInfoSync == null && match.Series.Added > now - NewSiteRefreshWait)
+                {
+                    // Scenes of a site that was just added are still being fetched
+                    var waiting = Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Waiting, "WatchFolderReasonSiteAdded", match.Series.Title, countAttempt: false);
+                    waiting.SeriesId = match.Series.Id;
+                    waiting.MatchedBy = match.MatchedBy;
+
+                    return waiting;
                 }
 
                 var importMode = watchFolder.ImportMode == WatchFolderImportMode.Copy ? ImportMode.Copy : ImportMode.Move;

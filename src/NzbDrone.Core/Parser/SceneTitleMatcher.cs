@@ -108,6 +108,70 @@ namespace NzbDrone.Core.Parser
             return ranked[0].Episode;
         }
 
+        /// <summary>
+        /// The scene title did not match: pick the scene by the performers named in the file or folder name.
+        /// A date in the name narrows it down first; without one, the scene must be the only one with that
+        /// many named performers and have at least <paramref name="minimumPerformers"/> of them.
+        /// </summary>
+        public static Episode FindByPerformersOnly(IEnumerable<Episode> episodes, string airDate, int minimumPerformers, params string[] candidates)
+        {
+            var episodeList = episodes?.Where(e => e != null).ToList() ?? new List<Episode>();
+            var compactCandidates = (candidates ?? Array.Empty<string>()).Where(c => c.IsNotNullOrWhiteSpace())
+                                                                 .Select(SiteSearchNormalizer.Compact)
+                                                                 .ToList();
+
+            if (!episodeList.Any() || !compactCandidates.Any())
+            {
+                return null;
+            }
+
+            var ranked = episodeList.Select(e => new { Episode = e, Performers = compactCandidates.Max(c => CountPerformers(e, c)) })
+                                    .Where(m => m.Performers > 0)
+                                    .OrderByDescending(m => m.Performers)
+                                    .ToList();
+
+            if (!ranked.Any())
+            {
+                return null;
+            }
+
+            if (airDate.IsNotNullOrWhiteSpace())
+            {
+                var sameDay = ranked.Where(m => m.Episode.AirDate == airDate).ToList();
+
+                if (sameDay.Count == 1)
+                {
+                    return sameDay[0].Episode;
+                }
+
+                if (sameDay.Count > 1)
+                {
+                    return sameDay[0].Performers > sameDay[1].Performers ? sameDay[0].Episode : null;
+                }
+
+                // Date in the name but none of these scenes is on it: narrow to the same year
+                if (airDate.Length >= 4)
+                {
+                    var year = airDate.Substring(0, 4);
+                    var sameYear = ranked.Where(m => m.Episode.AirDate != null && m.Episode.AirDate.StartsWith(year)).ToList();
+
+                    if (sameYear.Count == 1 || (sameYear.Count > 1 && sameYear[0].Performers > sameYear[1].Performers))
+                    {
+                        return sameYear[0].Performers >= minimumPerformers ? sameYear[0].Episode : null;
+                    }
+                }
+            }
+
+            var best = ranked[0];
+
+            if (best.Performers < minimumPerformers || (ranked.Count > 1 && ranked[1].Performers == best.Performers))
+            {
+                return null;
+            }
+
+            return best.Episode;
+        }
+
         private static SceneTitleMatch Match(List<Episode> episodes, string candidate, bool strict)
         {
             var compactCandidate = SiteSearchNormalizer.Compact(candidate);

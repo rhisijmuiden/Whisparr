@@ -33,6 +33,15 @@ import styles from './AutoImport.css';
 
 type ImportMode = 'move' | 'copy';
 
+type MonitorType =
+  | 'all'
+  | 'future'
+  | 'missing'
+  | 'existing'
+  | 'firstSeason'
+  | 'latestSeason'
+  | 'none';
+
 type ItemStatus = 'waiting' | 'imported' | 'noMatch' | 'rejected' | 'failed';
 
 type StatusFilter = 'problems' | 'all' | ItemStatus;
@@ -43,6 +52,10 @@ interface WatchFolder {
   enabled: boolean;
   importMode: ImportMode;
   cleanUpFolders: boolean;
+  autoAddSites: boolean;
+  autoAddRootFolderPath?: string;
+  autoAddQualityProfileId: number;
+  autoAddMonitor: MonitorType;
   lastScan?: string;
   lastScanError?: string;
   lastScanDetail?: string;
@@ -82,6 +95,10 @@ interface WatchFolderForm {
   enabled: boolean;
   importMode: ImportMode;
   cleanUpFolders: boolean;
+  autoAddSites: boolean;
+  autoAddRootFolderPath?: string;
+  autoAddQualityProfileId: number;
+  autoAddMonitor: MonitorType;
 }
 
 const FOLDERS_PATH = '/watchfolder';
@@ -92,6 +109,10 @@ const EMPTY_FORM: WatchFolderForm = {
   enabled: true,
   importMode: 'move',
   cleanUpFolders: true,
+  autoAddSites: true,
+  autoAddRootFolderPath: '',
+  autoAddQualityProfileId: 0,
+  autoAddMonitor: 'existing',
 };
 
 const STATUS_STATE: Record<ItemStatus, 'ok' | 'info' | 'warning' | 'error'> = {
@@ -123,6 +144,12 @@ const FILTERS: StatusFilter[] = [
 function describeMatch(matchedBy?: string) {
   if (!matchedBy) {
     return null;
+  }
+
+  if (matchedBy.startsWith('AutoAdded:')) {
+    return translate('WatchFolderMatchedByAutoAdded', {
+      name: matchedBy.substring(10),
+    });
   }
 
   if (matchedBy.startsWith('Folder:')) {
@@ -507,6 +534,59 @@ function AutoImport() {
             </FormGroup>
 
             <FormGroup>
+              <FormLabel>{translate('WatchFolderAutoAddSites')}</FormLabel>
+              <FormInputGroup
+                type={inputTypes.CHECK}
+                name="autoAddSites"
+                value={form.autoAddSites}
+                helpText={translate('WatchFolderAutoAddSitesHelpText')}
+                onChange={handleFormChange}
+              />
+            </FormGroup>
+
+            {form.autoAddSites ? (
+              <>
+                <FormGroup>
+                  <FormLabel>{translate('RootFolder')}</FormLabel>
+                  <FormInputGroup
+                    type={inputTypes.ROOT_FOLDER_SELECT}
+                    name="autoAddRootFolderPath"
+                    value={form.autoAddRootFolderPath ?? ''}
+                    includeMissingValue={true}
+                    helpText={translate('WatchFolderAutoAddRootFolderHelpText')}
+                    onChange={handleFormChange}
+                  />
+                </FormGroup>
+
+                <FormGroup>
+                  <FormLabel>{translate('QualityProfile')}</FormLabel>
+                  <FormInputGroup
+                    type={inputTypes.QUALITY_PROFILE_SELECT}
+                    name="autoAddQualityProfileId"
+                    value={form.autoAddQualityProfileId}
+                    helpText={translate(
+                      'WatchFolderAutoAddQualityProfileHelpText'
+                    )}
+                    onChange={handleFormChange}
+                  />
+                </FormGroup>
+
+                <FormGroup>
+                  <FormLabel>
+                    {translate('WatchFolderAutoAddMonitor')}
+                  </FormLabel>
+                  <FormInputGroup
+                    type={inputTypes.MONITOR_EPISODES_SELECT}
+                    name="autoAddMonitor"
+                    value={form.autoAddMonitor}
+                    helpText={translate('WatchFolderAutoAddMonitorHelpText')}
+                    onChange={handleFormChange}
+                  />
+                </FormGroup>
+              </>
+            ) : null}
+
+            <FormGroup>
               <FormLabel>{translate('Enabled')}</FormLabel>
               <FormInputGroup
                 type={inputTypes.CHECK}
@@ -593,6 +673,12 @@ function AutoImport() {
                   </div>
 
                   <div className={styles.chips}>
+                    {folder.autoAddSites ? (
+                      <Label kind={kinds.SUCCESS}>
+                        <Icon name={icons.ADD} />{' '}
+                        {translate('WatchFolderAutoAddOn')}
+                      </Label>
+                    ) : null}
                     <AccessChip
                       ok={folder.exists}
                       label={translate('Exists')}
@@ -665,6 +751,12 @@ function AutoImport() {
                             enabled: folder.enabled,
                             importMode: folder.importMode,
                             cleanUpFolders: folder.cleanUpFolders,
+                            autoAddSites: folder.autoAddSites,
+                            autoAddRootFolderPath:
+                              folder.autoAddRootFolderPath ?? '',
+                            autoAddQualityProfileId:
+                              folder.autoAddQualityProfileId,
+                            autoAddMonitor: folder.autoAddMonitor,
                           });
                         }}
                       >

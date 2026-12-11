@@ -119,6 +119,21 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
                 }
             }
 
+            // 5. Performers named in the file or folder name, across all sites
+            result.Tried.Add("Performers");
+            var airDate = Parser.Parser.ParseTitle(fileName)?.AirDate;
+            scene = _sceneTitleLookup.FindSceneByPerformers(airDate, new[] { fileName }.Concat(folders.Take(1)).ToArray());
+
+            if (scene != null)
+            {
+                series = _seriesService.GetSeries(scene.SeriesId);
+
+                if (series != null)
+                {
+                    return Found(result, series, "Performers");
+                }
+            }
+
             return result;
         }
 
@@ -170,7 +185,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             return null;
         }
 
-        private static List<string> GetFolderNames(string watchFolderPath, string filePath)
+        public static List<string> GetFolderNames(string watchFolderPath, string filePath)
         {
             var names = new List<string>();
             var root = watchFolderPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);

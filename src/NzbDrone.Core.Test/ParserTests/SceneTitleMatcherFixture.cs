@@ -104,5 +104,35 @@ namespace NzbDrone.Core.Test.ParserTests
         {
             folder.CleanSeriesTitle().Should().Contain(siteCleanTitle);
         }
+
+        [Test]
+        public void should_match_by_only_performer_of_the_site()
+        {
+            SceneTitleMatcher.FindByPerformersOnly(_episodes, null, 1, "BlackedRaw.Ann.Smith.Unknown.Title.1080p").Id.Should().Be(2);
+        }
+
+        [Test]
+        public void should_not_match_by_performer_with_several_scenes()
+        {
+            _episodes.Add(new Episode { Id = 7, SeasonNumber = 2024, Title = "Other", AirDate = "2024-05-01", Actors = new List<Actor> { new Actor { Name = "Ann Smith" } } });
+
+            SceneTitleMatcher.FindByPerformersOnly(_episodes, null, 1, "BlackedRaw.Ann.Smith.Unknown.Title").Should().BeNull();
+        }
+
+        [Test]
+        public void should_pick_performer_scene_by_date_or_year()
+        {
+            _episodes[1].AirDate = "2021-03-04";
+            _episodes.Add(new Episode { Id = 7, SeasonNumber = 2024, Title = "Other", AirDate = "2024-05-01", Actors = new List<Actor> { new Actor { Name = "Ann Smith" } } });
+
+            SceneTitleMatcher.FindByPerformersOnly(_episodes, "2024-05-01", 1, "Ann Smith new scene").Id.Should().Be(7);
+            SceneTitleMatcher.FindByPerformersOnly(_episodes, "2021-12-31", 1, "Ann Smith new scene").Id.Should().Be(2);
+        }
+
+        [Test]
+        public void should_require_minimum_performers_without_date()
+        {
+            SceneTitleMatcher.FindByPerformersOnly(_episodes, null, 2, "Ann Smith new scene").Should().BeNull();
+        }
     }
 }

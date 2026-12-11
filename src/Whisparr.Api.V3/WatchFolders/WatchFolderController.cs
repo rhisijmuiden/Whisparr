@@ -42,6 +42,7 @@ namespace Whisparr.Api.V3.WatchFolders
                 .WithMessage((resource, path) => DescribeConflict(localizationService, _watchFolderService.FindPathConflict(path, resource.Id)));
 
             SharedValidator.RuleFor(c => c.ImportMode).IsInEnum();
+            SharedValidator.RuleFor(c => c.AutoAddMonitor).IsInEnum();
         }
 
         private static string DescribeConflict(ILocalizationService localizationService, WatchFolderPathConflict conflict)
@@ -95,7 +96,11 @@ namespace Whisparr.Api.V3.WatchFolders
                 Path = resource.Path,
                 Enabled = resource.Enabled,
                 ImportMode = resource.ImportMode,
-                CleanUpFolders = resource.CleanUpFolders
+                CleanUpFolders = resource.CleanUpFolders,
+                AutoAddSites = resource.AutoAddSites,
+                AutoAddRootFolderPath = resource.AutoAddRootFolderPath,
+                AutoAddQualityProfileId = resource.AutoAddQualityProfileId,
+                AutoAddMonitor = resource.AutoAddMonitor
             });
 
             return Created(model.Id);
@@ -110,6 +115,10 @@ namespace Whisparr.Api.V3.WatchFolders
             model.Enabled = resource.Enabled;
             model.ImportMode = resource.ImportMode;
             model.CleanUpFolders = resource.CleanUpFolders;
+            model.AutoAddSites = resource.AutoAddSites;
+            model.AutoAddRootFolderPath = resource.AutoAddRootFolderPath;
+            model.AutoAddQualityProfileId = resource.AutoAddQualityProfileId;
+            model.AutoAddMonitor = resource.AutoAddMonitor;
             _watchFolderService.Update(model);
 
             return Accepted(model.Id);
@@ -186,6 +195,10 @@ namespace Whisparr.Api.V3.WatchFolders
                 Enabled = model.Enabled,
                 ImportMode = model.ImportMode,
                 CleanUpFolders = model.CleanUpFolders,
+                AutoAddSites = model.AutoAddSites,
+                AutoAddRootFolderPath = model.AutoAddRootFolderPath,
+                AutoAddQualityProfileId = model.AutoAddQualityProfileId,
+                AutoAddMonitor = model.AutoAddMonitor,
                 LastScan = model.LastScan,
                 LastScanError = model.LastScanError,
                 LastScanDetail = model.LastScanDetail,
@@ -218,6 +231,10 @@ namespace Whisparr.Api.V3.WatchFolders
         public bool Enabled { get; set; } = true;
         public WatchFolderImportMode ImportMode { get; set; } = WatchFolderImportMode.Move;
         public bool CleanUpFolders { get; set; } = true;
+        public bool AutoAddSites { get; set; } = true;
+        public string AutoAddRootFolderPath { get; set; }
+        public int AutoAddQualityProfileId { get; set; }
+        public MonitorTypes AutoAddMonitor { get; set; } = MonitorTypes.Existing;
         public DateTime? LastScan { get; set; }
         public string LastScanError { get; set; }
         public string LastScanDetail { get; set; }
