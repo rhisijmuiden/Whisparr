@@ -10,6 +10,9 @@ $ver = '__VER__'
 # - When the UI must be built, it runs in parallel with the .NET build (frontend.ps1, log frontend.log).
 # Set $env:WHISPARR_FORCE_UI = '1' to ignore the UI cache.
 $start = Get-Date
+# Fast folder delete/copy: Remove-Item and Copy-Item are slow on folders with thousands of files.
+function Remove-Dir($path) { if (Test-Path $path) { cmd /c "rd /s /q `"$path`" 2>nul" | Out-Null; if (Test-Path $path) { Remove-Item $path -Recurse -Force } } }
+function Copy-Dir($from, $to) { & robocopy $from $to /E /MT:16 /NFL /NDL /NJH /NJS /NP | Out-Null; if ($LASTEXITCODE -ge 8) { throw "robocopy $from -> $to failed $LASTEXITCODE" } }
 function Step($name) { Write-Host ("STEP {0} {1:HH:mm:ss} (+{2}s)" -f $name, (Get-Date), [int]((Get-Date) - $start).TotalSeconds) }
 Start-Transcript "$w\build.log" -Force
 try {
@@ -40,15 +43,17 @@ try {
   Step 'source'
   $keep = "$w\node_modules_keep"
   if (Test-Path "$w\src\node_modules") {
-    if (Test-Path $keep) { Remove-Item $keep -Recurse -Force }
+    Remove-Dir $keep
     Move-Item "$w\src\node_modules" $keep
   }
-  if (Test-Path "$w\src") { Remove-Item "$w\src" -Recurse -Force }
-  if (Test-Path "$w\srctmp") { Remove-Item "$w\srctmp" -Recurse -Force }
+  Remove-Dir "$w\src"
+  Remove-Dir "$w\srctmp"
   Invoke-WebRequest "https://codeload.github.com/rhisijmuiden/Whisparr/zip/$sha" -OutFile "$w\src.zip" -UseBasicParsing
-  Expand-Archive "$w\src.zip" "$w\srctmp" -Force
+  New-Item -ItemType Directory "$w\srctmp" | Out-Null
+  & tar.exe -xf "$w\src.zip" -C "$w\srctmp"
+  if ($LASTEXITCODE -ne 0) { throw "tar extract failed $LASTEXITCODE" }
   Move-Item (Get-ChildItem "$w\srctmp" -Directory | Select-Object -First 1).FullName "$w\src"
-  Remove-Item "$w\srctmp" -Recurse -Force
+  Remove-Dir "$w\srctmp"
   if (Test-Path $keep) { Move-Item $keep "$w\src\node_modules" }
   Set-Location "$w\src"
   $props = 'src\Directory.Build.props'
@@ -85,25 +90,23 @@ try {
     Get-Content "$w\frontend.log" | Select-Object -Last 15 | ForEach-Object { Write-Host "  $_" }
     if ($ui.ExitCode -ne 0) { Get-Content "$w\frontend.err.log" -ErrorAction SilentlyContinue | Select-Object -Last 30 | ForEach-Object { Write-Host "  $_" } }
     if ($ui.ExitCode -ne 0 -or !(Test-Path '_output\UI\index.html')) { throw "frontend build failed (see frontend.log)" }
-    if (Test-Path "$uiCache\UI") { Remove-Item "$uiCache\UI" -Recurse -Force }
-    New-Item -ItemType Directory -Force $uiCache | Out-Null
-    Copy-Item '_output\UI' "$uiCache\UI" -Recurse -Force
+    Remove-Dir "$uiCache\UI"
+    Copy-Dir '_output\UI' "$uiCache\UI"
     Set-Content "$uiCache\hash.txt" $uiHash
   } else {
-    if (Test-Path '_output\UI') { Remove-Item '_output\UI' -Recurse -Force }
-    Copy-Item "$uiCache\UI" '_output\UI' -Recurse -Force
+    Remove-Dir '_output\UI'
+    Copy-Dir "$uiCache\UI" '_output\UI'
   }
   if ($dotnetExit -ne 0) { throw "dotnet build failed $dotnetExit" }
 
   Step 'package'
   $pkg = "$w\package"
-  if (Test-Path $pkg) { Remove-Item $pkg -Recurse -Force }
-  New-Item -ItemType Directory $pkg | Out-Null
-  Copy-Item "_output\net10.0\win-x64\publish\*" $pkg -Recurse -Force
-  Copy-Item "_output\Whisparr.Update\net10.0\win-x64\publish" "$pkg\Whisparr.Update" -Recurse -Force
-  Copy-Item "_output\UI" "$pkg\UI" -Recurse -Force
+  Remove-Dir $pkg
+  Copy-Dir "_output\net10.0\win-x64\publish" $pkg
+  Copy-Dir "_output\Whisparr.Update\net10.0\win-x64\publish" "$pkg\Whisparr.Update"
+  Copy-Dir "_output\UI" "$pkg\UI"
   Copy-Item LICENSE $pkg
-  Copy-Item "_output\net10.0-windows\win-x64\publish\*" $pkg -Recurse -Force
+  Copy-Dir "_output\net10.0-windows\win-x64\publish" $pkg
   Remove-Item "$pkg\Whisparr.Mono.*","$pkg\Mono.Posix.NETStandard.*","$pkg\libMonoPosixHelper.*" -ErrorAction SilentlyContinue
   Copy-Item "$pkg\Whisparr.Windows.*" "$pkg\Whisparr.Update"
   $n = (Get-ChildItem $pkg -Recurse -File).Count

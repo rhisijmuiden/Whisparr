@@ -21,6 +21,8 @@ Scripts for the build kit in `C:\ProgramData\WhisparrBuild` on the Windows serve
 - When the UI has to be built it runs at the same time as the .NET build.
 - yarn is installed once into the kit's node folder instead of `npx yarn@...` on every run, and webpack
   is called directly (skipping the `prebuild` rimraf glob over `node_modules`).
+- Folders are deleted with `rd /s /q`, copied with `robocopy /MT` and the source zip is unpacked with `tar`
+  (PowerShell Remove-Item/Copy-Item/Expand-Archive took over a minute on the source step).
 - `-nodeReuse:false` so no idle MSBuild nodes keep files locked after a build, and `-tl:off` so the
   live progress display does not flood `build.log`.
 
