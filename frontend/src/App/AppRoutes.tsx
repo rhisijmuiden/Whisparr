@@ -102,6 +102,15 @@ function AppRoutes() {
 
       <Route path="/site/:titleSlug" component={SeriesDetailsPage} />
 
+      <Route
+        path="/series/:titleSlug"
+        render={({ match }) => (
+          <Redirect
+            to={getPathWithUrlBase(`/site/${match.params.titleSlug}`)}
+          />
+        )}
+      />
+
       {/*
         Calendar
       */}

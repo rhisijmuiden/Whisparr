@@ -1,5 +1,6 @@
 using System;
 using NzbDrone.Core.Datastore;
+using NzbDrone.Core.Tv;
 
 namespace NzbDrone.Core.MediaFiles.WatchFolders
 {
@@ -19,6 +20,14 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
         public bool Enabled { get; set; }
         public WatchFolderImportMode ImportMode { get; set; }
         public bool CleanUpFolders { get; set; }
+
+        // Add a site that is not in the library yet when a file can be traced to it
+        public bool AutoAddSites { get; set; }
+
+        // Empty: first root folder / quality profile
+        public string AutoAddRootFolderPath { get; set; }
+        public int AutoAddQualityProfileId { get; set; }
+        public MonitorTypes AutoAddMonitor { get; set; } = MonitorTypes.Existing;
         public DateTime? LastScan { get; set; }
         public string LastScanError { get; set; }
         public string LastScanDetail { get; set; }

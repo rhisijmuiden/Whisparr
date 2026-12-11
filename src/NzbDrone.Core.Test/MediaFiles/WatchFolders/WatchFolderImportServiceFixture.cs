@@ -102,6 +102,58 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
         }
 
         [Test]
+        public void should_add_unknown_site_and_wait_for_its_scenes()
+        {
+            _watchFolder.AutoAddSites = true;
+            GivenFile("NewSite/scene.mp4");
+            Mocker.GetMock<IWatchFolderSeriesResolver>()
+                  .Setup(s => s.Resolve(It.IsAny<string>(), It.IsAny<string>()))
+                  .Returns(new WatchFolderMatch());
+            Mocker.GetMock<IWatchFolderSiteAdder>()
+                  .Setup(s => s.TryAddSite(_watchFolder, It.IsAny<string>()))
+                  .Returns(new WatchFolderSiteAddResult { Series = new Series { Id = 9, Title = "New Site" }, FoundBy = "NewSite" });
+
+            Subject.Execute(new WatchFolderScanCommand());
+
+            _items.Should().ContainSingle();
+            _items[0].Status.Should().Be(WatchFolderItemStatus.Waiting);
+            _items[0].Reason.Should().Be("WatchFolderReasonSiteAdded");
+            _items[0].SeriesId.Should().Be(9);
+            _items[0].MatchedBy.Should().Be("AutoAdded:NewSite");
+            Mocker.GetMock<IDownloadedEpisodesImportService>().Verify(s => s.ProcessPath(It.IsAny<string>(), It.IsAny<ImportMode>(), It.IsAny<Series>(), It.IsAny<DownloadClientItem>()), Times.Never());
+        }
+
+        [Test]
+        public void should_not_add_sites_when_auto_add_is_off()
+        {
+            _watchFolder.AutoAddSites = false;
+            GivenFile("NewSite/scene.mp4");
+            Mocker.GetMock<IWatchFolderSeriesResolver>()
+                  .Setup(s => s.Resolve(It.IsAny<string>(), It.IsAny<string>()))
+                  .Returns(new WatchFolderMatch());
+
+            Subject.Execute(new WatchFolderScanCommand());
+
+            _items[0].Status.Should().Be(WatchFolderItemStatus.NoMatch);
+            Mocker.GetMock<IWatchFolderSiteAdder>().Verify(s => s.TryAddSite(It.IsAny<WatchFolder>(), It.IsAny<string>()), Times.Never());
+        }
+
+        [Test]
+        public void should_wait_while_a_new_site_is_still_being_refreshed()
+        {
+            _series.Added = DateTime.UtcNow.AddMinutes(-2);
+            _series.LastInfoSync = null;
+            GivenFile("Site/scene.mp4");
+            GivenMatch();
+
+            Subject.Execute(new WatchFolderScanCommand());
+
+            _items[0].Status.Should().Be(WatchFolderItemStatus.Waiting);
+            _items[0].Reason.Should().Be("WatchFolderReasonSiteAdded");
+            Mocker.GetMock<IDownloadedEpisodesImportService>().Verify(s => s.ProcessPath(It.IsAny<string>(), It.IsAny<ImportMode>(), It.IsAny<Series>(), It.IsAny<DownloadClientItem>()), Times.Never());
+        }
+
+        [Test]
         public void should_wait_for_files_that_are_still_being_written()
         {
             GivenFile("new.mp4", old: false);

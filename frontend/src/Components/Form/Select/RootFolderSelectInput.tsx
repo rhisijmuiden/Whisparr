@@ -3,7 +3,10 @@ import { useDispatch, useSelector } from 'react-redux';
 import { createSelector } from 'reselect';
 import FileBrowserModal from 'Components/FileBrowser/FileBrowserModal';
 import usePrevious from 'Helpers/Hooks/usePrevious';
-import { addRootFolder } from 'Store/Actions/rootFolderActions';
+import {
+  addRootFolder,
+  fetchRootFolders,
+} from 'Store/Actions/rootFolderActions';
 import createRootFoldersSelector from 'Store/Selectors/createRootFoldersSelector';
 import { EnhancedSelectInputChanged, InputChanged } from 'typings/inputs';
 import translate from 'Utilities/String/translate';
@@ -88,6 +91,8 @@ function createRootFolderOptionsSelector(
 
     return {
       values,
+      isFetching: rootFolders.isFetching,
+      isPopulated: rootFolders.isPopulated,
       isSaving: rootFolders.isSaving,
       saveError: rootFolders.saveError,
     };
@@ -104,7 +109,7 @@ function RootFolderSelectInput({
   ...otherProps
 }: RootFolderSelectInputProps) {
   const dispatch = useDispatch();
-  const { values, isSaving, saveError } = useSelector(
+  const { values, isFetching, isPopulated, isSaving, saveError } = useSelector(
     createRootFolderOptionsSelector(
       value,
       includeMissingValue,
@@ -116,6 +121,17 @@ function RootFolderSelectInput({
     useState(false);
   const [newRootFolderPath, setNewRootFolderPath] = useState('');
   const previousIsSaving = usePrevious(isSaving);
+
+  // Root folders are not loaded at app start, so pages like Add New Site or
+  // Browse Sites would only offer "Add a new path" until something else
+  // fetched them. Load them here so the configured root folder is preselected.
+  useEffect(() => {
+    if (!isPopulated && !isFetching) {
+      dispatch(fetchRootFolders());
+    }
+    // Only run on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleChange = useCallback(
     ({ value: newValue }: EnhancedSelectInputChanged<string>) => {

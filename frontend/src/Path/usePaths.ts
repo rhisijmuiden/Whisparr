@@ -38,16 +38,18 @@ const usePaths = ({
   path,
   allowFoldersWithoutTrailingSlashes = false,
   includeFiles = false,
+  fetchEmptyPath = false,
 }: {
   path: string;
   allowFoldersWithoutTrailingSlashes?: boolean;
   includeFiles?: boolean;
+  fetchEmptyPath?: boolean;
 }) => {
   const { data: responseData, ...result } = useApiQuery<PathsResponse>({
     path: '/filesystem',
     queryParams: { path, allowFoldersWithoutTrailingSlashes, includeFiles },
     queryOptions: {
-      enabled: path.trim().length > 0,
+      enabled: fetchEmptyPath || path.trim().length > 0,
       placeholderData: keepPreviousData,
     },
   });

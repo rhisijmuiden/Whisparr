@@ -1,0 +1,277 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using FluentValidation;
+using NLog;
+using NzbDrone.Common.Extensions;
+using NzbDrone.Core.MetadataSource;
+using NzbDrone.Core.Parser;
+using NzbDrone.Core.Profiles.Qualities;
+using NzbDrone.Core.RootFolders;
+using NzbDrone.Core.Tv;
+
+namespace NzbDrone.Core.MediaFiles.WatchFolders
+{
+    public class WatchFolderSiteAddResult
+    {
+        public Series Series { get; set; }
+
+        // The file or folder name the site was found by
+        public string FoundBy { get; set; }
+    }
+
+    public interface IWatchFolderSiteAdder
+    {
+        /// <summary>
+        /// Looks up the site of a file that matched nothing in the library and adds it.
+        /// Returns null when no site with exactly that name exists in the metadata source.
+        /// </summary>
+        WatchFolderSiteAddResult TryAddSite(WatchFolder watchFolder, string filePath);
+
+        void StartScan();
+    }
+
+    /// <summary>
+    /// Adds sites to the library for files in a watch folder that belong to a site that is not there yet.
+    /// Only a site whose name is exactly the release name or folder name is added, so an unrelated
+    /// folder ("Downloads", "New folder") never pulls in a random site.
+    /// </summary>
+    public class WatchFolderSiteAdder : IWatchFolderSiteAdder
+    {
+        public const int MaxSitesPerScan = 25;
+        private const int MinimumNameLength = 3;
+
+        private static readonly TimeSpan NotFoundRetry = TimeSpan.FromHours(6);
+        private static readonly TimeSpan ErrorRetry = TimeSpan.FromMinutes(30);
+
+        // Folder names that are never a site, whatever the metadata source says
+        private static readonly HashSet<string> GenericNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "new", "newfolder", "downloads", "download", "complete", "completed", "incomplete", "import", "autoimport",
+            "temp", "tmp", "misc", "other", "unsorted", "sorted", "movies", "videos", "video", "media", "porn", "xxx",
+            "whisparr", "sabnzbd", "nzbget", "qbittorrent", "torrents", "usenet", "tv", "series", "sites", "unknown"
+        };
+
+        private readonly ISearchForNewSeries _searchProxy;
+        private readonly IAddSeriesService _addSeriesService;
+        private readonly ISeriesService _seriesService;
+        private readonly IRootFolderService _rootFolderService;
+        private readonly IQualityProfileService _qualityProfileService;
+        private readonly Logger _logger;
+
+        private readonly object _lock = new object();
+        private readonly Dictionary<string, DateTime> _notFound = new Dictionary<string, DateTime>();
+        private int _addedThisScan;
+
+        public WatchFolderSiteAdder(ISearchForNewSeries searchProxy,
+                                    IAddSeriesService addSeriesService,
+                                    ISeriesService seriesService,
+                                    IRootFolderService rootFolderService,
+                                    IQualityProfileService qualityProfileService,
+                                    Logger logger)
+        {
+            _searchProxy = searchProxy;
+            _addSeriesService = addSeriesService;
+            _seriesService = seriesService;
+            _rootFolderService = rootFolderService;
+            _qualityProfileService = qualityProfileService;
+            _logger = logger;
+        }
+
+        public void StartScan()
+        {
+            lock (_lock)
+            {
+                _addedThisScan = 0;
+            }
+        }
+
+        public WatchFolderSiteAddResult TryAddSite(WatchFolder watchFolder, string filePath)
+        {
+            lock (_lock)
+            {
+                if (_addedThisScan >= MaxSitesPerScan)
+                {
+                    return null;
+                }
+
+                foreach (var candidate in GetCandidates(watchFolder.Path, filePath))
+                {
+                    var series = FindAndAdd(watchFolder, candidate);
+
+                    if (series != null)
+                    {
+                        return new WatchFolderSiteAddResult { Series = series, FoundBy = candidate };
+                    }
+                }
+
+                return null;
+            }
+        }
+
+        public static List<string> GetCandidates(string watchFolderPath, string filePath)
+        {
+            var candidates = new List<string>();
+            var fileName = Path.GetFileNameWithoutExtension(filePath);
+
+            // "Site.22.03.14.Performer.Title" names the site up front
+            var parsed = Parser.Parser.ParseTitle(fileName);
+
+            if (parsed?.SeriesTitle.IsNotNullOrWhiteSpace() == true)
+            {
+                candidates.Add(parsed.SeriesTitle);
+            }
+
+            // "Site - Title" / "[Site] Title"
+            var dash = fileName.IndexOf(" - ", StringComparison.Ordinal);
+
+            if (dash > 0)
+            {
+                candidates.Add(fileName.Substring(0, dash));
+            }
+
+            if (fileName.StartsWith("["))
+            {
+                var end = fileName.IndexOf(']');
+
+                if (end > 1)
+                {
+                    candidates.Add(fileName.Substring(1, end - 1));
+                }
+            }
+
+            // Folders, nearest first: "Brazzers Collection 2015/…", "SiteRips/Blacked/2019/…"
+            candidates.AddRange(WatchFolderSeriesResolver.GetFolderNames(watchFolderPath, filePath)
+                                                         .Select(WatchFolderSeriesResolver.CleanCollectionName));
+
+            return candidates.Select(c => c.Trim())
+                             .Where(c => c.CleanSeriesTitle().Length >= MinimumNameLength)
+                             .Where(c => !GenericNames.Contains(c.CleanSeriesTitle()))
+                             .Where(c => !c.All(ch => char.IsDigit(ch) || char.IsWhiteSpace(ch)))
+                             .Distinct(StringComparer.OrdinalIgnoreCase)
+                             .ToList();
+        }
+
+        private Series FindAndAdd(WatchFolder watchFolder, string candidate)
+        {
+            var cleanCandidate = candidate.CleanSeriesTitle();
+
+            if (_notFound.TryGetValue(cleanCandidate, out var retryAfter) && retryAfter > DateTime.UtcNow)
+            {
+                return null;
+            }
+
+            List<Series> results;
+
+            try
+            {
+                results = _searchProxy.SearchForNewSeries(candidate);
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn(ex, "Auto import: looking up site '{0}' failed", candidate);
+                _notFound[cleanCandidate] = DateTime.UtcNow + ErrorRetry;
+                return null;
+            }
+
+            var site = results?.FirstOrDefault(s => IsSameName(s, cleanCandidate));
+
+            if (site == null)
+            {
+                _notFound[cleanCandidate] = DateTime.UtcNow + NotFoundRetry;
+                return null;
+            }
+
+            // Known under another name (alternate title, renamed site): use what is there
+            var existing = _seriesService.FindByTvdbId(site.TvdbId);
+
+            if (existing != null)
+            {
+                return existing;
+            }
+
+            var rootFolderPath = GetRootFolderPath(watchFolder);
+            var qualityProfileId = GetQualityProfileId(watchFolder);
+
+            if (rootFolderPath == null || qualityProfileId == 0)
+            {
+                _logger.Warn("Auto import: found site '{0}' for '{1}', but there is no root folder or quality profile to add it with", site.Title, candidate);
+                return null;
+            }
+
+            var monitor = watchFolder.AutoAddMonitor == MonitorTypes.Unknown ? MonitorTypes.Existing : watchFolder.AutoAddMonitor;
+
+            site.RootFolderPath = rootFolderPath;
+            site.QualityProfileId = qualityProfileId;
+            site.Monitored = monitor != MonitorTypes.None;
+            site.MonitorNewItems = monitor == MonitorTypes.All || monitor == MonitorTypes.Future ? NewItemMonitorTypes.All : NewItemMonitorTypes.None;
+            site.Tags = new HashSet<int>();
+            site.AddOptions = new AddSeriesOptions
+            {
+                Monitor = monitor,
+                SearchForMissingEpisodes = false
+            };
+
+            try
+            {
+                var added = _addSeriesService.AddSeries(site);
+                _addedThisScan++;
+                _logger.Info("Auto import: added site '{0}' to {1} (found by '{2}')", added.Title, rootFolderPath, candidate);
+
+                return added;
+            }
+            catch (ValidationException ex)
+            {
+                // Usually: the site folder already exists for a site with another name
+                _logger.Warn("Auto import: could not add site '{0}': {1}", site.Title, ex.Message);
+                _notFound[cleanCandidate] = DateTime.UtcNow + NotFoundRetry;
+                return null;
+            }
+        }
+
+        private static bool IsSameName(Series site, string cleanCandidate)
+        {
+            if (site?.Title == null)
+            {
+                return false;
+            }
+
+            if (site.Title.CleanSeriesTitle() == cleanCandidate)
+            {
+                return true;
+            }
+
+            // "Brazzers Exxtra (2010)" style titles
+            var withoutYear = Regex.Replace(site.Title, @"\s*\(\d{4}\)\s*$", string.Empty);
+
+            return withoutYear.CleanSeriesTitle() == cleanCandidate;
+        }
+
+        private string GetRootFolderPath(WatchFolder watchFolder)
+        {
+            var rootFolders = _rootFolderService.All();
+
+            if (watchFolder.AutoAddRootFolderPath.IsNotNullOrWhiteSpace() &&
+                rootFolders.Any(r => r.Path.PathEquals(watchFolder.AutoAddRootFolderPath)))
+            {
+                return watchFolder.AutoAddRootFolderPath;
+            }
+
+            return rootFolders.OrderBy(r => r.Id).FirstOrDefault()?.Path;
+        }
+
+        private int GetQualityProfileId(WatchFolder watchFolder)
+        {
+            var profiles = _qualityProfileService.All();
+
+            if (profiles.Any(p => p.Id == watchFolder.AutoAddQualityProfileId))
+            {
+                return watchFolder.AutoAddQualityProfileId;
+            }
+
+            return profiles.OrderBy(p => p.Id).FirstOrDefault()?.Id ?? 0;
+        }
+    }
+}

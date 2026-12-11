@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
+using NzbDrone.Common.Extensions;
 using NzbDrone.Core.Localization;
 using NzbDrone.Core.MediaFiles.WatchFolders;
 using NzbDrone.Core.Tv;
@@ -38,9 +39,38 @@ namespace Whisparr.Api.V3.WatchFolders
                 .SetValidator(pathExistsValidator)
                 .SetValidator(new SystemFolderValidator())
                 .Must((resource, path) => _watchFolderService.GetPathConflict(path, resource.Id) == null)
-                .WithMessage((resource, path) => localizationService.GetLocalizedString(_watchFolderService.GetPathConflict(path, resource.Id) ?? "WatchFolderInvalidPath"));
+                .WithMessage((resource, path) => DescribeConflict(localizationService, _watchFolderService.FindPathConflict(path, resource.Id)));
 
             SharedValidator.RuleFor(c => c.ImportMode).IsInEnum();
+            SharedValidator.RuleFor(c => c.AutoAddMonitor).IsInEnum();
+        }
+
+        private static string DescribeConflict(ILocalizationService localizationService, WatchFolderPathConflict conflict)
+        {
+            if (conflict == null)
+            {
+                return localizationService.GetLocalizedString("WatchFolderInvalidPath");
+            }
+
+            if (conflict.SiteTitle.IsNotNullOrWhiteSpace())
+            {
+                return localizationService.GetLocalizedString("WatchFolderOverlapsSiteFolderDetail", new Dictionary<string, object>
+                {
+                    { "site", conflict.SiteTitle },
+                    { "path", conflict.ConflictPath }
+                });
+            }
+
+            if (conflict.ConflictPath.IsNotNullOrWhiteSpace() &&
+                (conflict.Reason == "WatchFolderOverlapsRootFolder" || conflict.Reason == "WatchFolderOverlapsWatchFolder"))
+            {
+                return localizationService.GetLocalizedString(conflict.Reason + "Detail", new Dictionary<string, object>
+                {
+                    { "path", conflict.ConflictPath }
+                });
+            }
+
+            return localizationService.GetLocalizedString(conflict.Reason);
         }
 
         protected override WatchFolderResource GetResourceById(int id)
@@ -66,7 +96,11 @@ namespace Whisparr.Api.V3.WatchFolders
                 Path = resource.Path,
                 Enabled = resource.Enabled,
                 ImportMode = resource.ImportMode,
-                CleanUpFolders = resource.CleanUpFolders
+                CleanUpFolders = resource.CleanUpFolders,
+                AutoAddSites = resource.AutoAddSites,
+                AutoAddRootFolderPath = resource.AutoAddRootFolderPath,
+                AutoAddQualityProfileId = resource.AutoAddQualityProfileId,
+                AutoAddMonitor = resource.AutoAddMonitor
             });
 
             return Created(model.Id);
@@ -81,6 +115,10 @@ namespace Whisparr.Api.V3.WatchFolders
             model.Enabled = resource.Enabled;
             model.ImportMode = resource.ImportMode;
             model.CleanUpFolders = resource.CleanUpFolders;
+            model.AutoAddSites = resource.AutoAddSites;
+            model.AutoAddRootFolderPath = resource.AutoAddRootFolderPath;
+            model.AutoAddQualityProfileId = resource.AutoAddQualityProfileId;
+            model.AutoAddMonitor = resource.AutoAddMonitor;
             _watchFolderService.Update(model);
 
             return Accepted(model.Id);
@@ -157,6 +195,10 @@ namespace Whisparr.Api.V3.WatchFolders
                 Enabled = model.Enabled,
                 ImportMode = model.ImportMode,
                 CleanUpFolders = model.CleanUpFolders,
+                AutoAddSites = model.AutoAddSites,
+                AutoAddRootFolderPath = model.AutoAddRootFolderPath,
+                AutoAddQualityProfileId = model.AutoAddQualityProfileId,
+                AutoAddMonitor = model.AutoAddMonitor,
                 LastScan = model.LastScan,
                 LastScanError = model.LastScanError,
                 LastScanDetail = model.LastScanDetail,
@@ -189,6 +231,10 @@ namespace Whisparr.Api.V3.WatchFolders
         public bool Enabled { get; set; } = true;
         public WatchFolderImportMode ImportMode { get; set; } = WatchFolderImportMode.Move;
         public bool CleanUpFolders { get; set; } = true;
+        public bool AutoAddSites { get; set; } = true;
+        public string AutoAddRootFolderPath { get; set; }
+        public int AutoAddQualityProfileId { get; set; }
+        public MonitorTypes AutoAddMonitor { get; set; } = MonitorTypes.Existing;
         public DateTime? LastScan { get; set; }
         public string LastScanError { get; set; }
         public string LastScanDetail { get; set; }
