@@ -73,6 +73,8 @@ SetupIconFile=..\..\..\src\NzbDrone.Host\Whisparr.ico
 UninstallDisplayIcon={app}\bin\Whisparr.exe
 UninstallDisplayName={#AppName}
 WizardStyle=modern dark windows11 includetitlebar
+; Surface 2 of the "Afterglow" brand (docs/brand), same as the wizard images
+WizardBackColor=#15151F
 WizardSizePercent=110
 WizardImageFile=images\wizard-100.bmp,images\wizard-150.bmp,images\wizard-200.bmp,images\wizard-250.bmp
 WizardSmallImageFile=images\wizard-small-100.bmp,images\wizard-small-150.bmp,images\wizard-small-200.bmp,images\wizard-small-250.bmp
