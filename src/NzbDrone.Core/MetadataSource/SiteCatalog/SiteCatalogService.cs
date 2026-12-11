@@ -10,6 +10,7 @@ using NzbDrone.Common.Instrumentation.Extensions;
 using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.MetadataSource.Tpdb;
+using NzbDrone.Core.Parser;
 using NzbDrone.Core.Tv;
 
 namespace NzbDrone.Core.MetadataSource.SiteCatalog
@@ -17,6 +18,7 @@ namespace NzbDrone.Core.MetadataSource.SiteCatalog
     public interface ISiteCatalogService
     {
         SiteBrowsePage Browse(SiteBrowseFilter filter);
+        Dictionary<int, SiteCatalogEntry> GetEntries(IEnumerable<int> tpdbIds);
     }
 
     public class SiteCatalogService : ISiteCatalogService, IExecute<RefreshSiteCatalogCommand>
@@ -133,6 +135,7 @@ namespace NzbDrone.Core.MetadataSource.SiteCatalog
                 Networks = Count(baseSet.Select(m => m.Entry.Network).Where(n => n.IsNotNullOrWhiteSpace())),
                 Countries = Count(baseSet.Select(m => m.Entry.Country ?? string.Empty)),
                 Categories = Count(baseSet.SelectMany(m => m.Entry.Categories ?? new List<string>())),
+                Languages = Count(baseSet.Select(m => NormalizeLanguage(m.Entry.Language))),
                 Statuses = Count(baseSet.Select(m => m.Status.ToString().ToLowerInvariant()))
             };
 
@@ -160,6 +163,13 @@ namespace NzbDrone.Core.MetadataSource.SiteCatalog
             {
                 selection = selection.Where(m => m.Entry.Categories != null &&
                                                  m.Entry.Categories.Any(c => string.Equals(c, filter.Category, StringComparison.OrdinalIgnoreCase)));
+            }
+
+            if (filter.Language.IsNotNullOrWhiteSpace())
+            {
+                selection = filter.Language == "none"
+                    ? selection.Where(m => NormalizeLanguage(m.Entry.Language).IsNullOrWhiteSpace())
+                    : selection.Where(m => string.Equals(NormalizeLanguage(m.Entry.Language), filter.Language, StringComparison.OrdinalIgnoreCase));
             }
 
             var sort = (filter.Sort ?? "title").ToLowerInvariant();
@@ -204,6 +214,7 @@ namespace NzbDrone.Core.MetadataSource.SiteCatalog
                 Favicon = entry.Favicon,
                 InLibrary = libraryIds.Contains(entry.TpdbId),
                 Country = entry.Country,
+                Language = NormalizeLanguage(entry.Language),
                 Categories = entry.Categories ?? new List<string>(),
                 Status = status.ToString().ToLowerInvariant(),
                 StatusReason = status == SiteActivityStatus.Ended ? (entry.MetadataEnded ? "metadata" : "noNewScenes") : null,
@@ -212,6 +223,29 @@ namespace NzbDrone.Core.MetadataSource.SiteCatalog
                 LastRelease = entry.LastRelease,
                 DetailsChecked = entry.DetailsUpdatedAt.HasValue
             };
+        }
+
+        public Dictionary<int, SiteCatalogEntry> GetEntries(IEnumerable<int> tpdbIds)
+        {
+            var ids = tpdbIds.ToHashSet();
+
+            return GetSnapshot().Where(e => ids.Contains(e.TpdbId))
+                                .GroupBy(e => e.TpdbId)
+                                .ToDictionary(g => g.Key, g => g.First());
+        }
+
+        // The metadata server sends ISO codes in different cases and lengths, keep one spelling per language
+        public static string NormalizeLanguage(string language)
+        {
+            if (language.IsNullOrWhiteSpace())
+            {
+                return string.Empty;
+            }
+
+            var value = language.Trim().ToLowerInvariant();
+            var iso = IsoLanguages.Find(value);
+
+            return iso?.TwoLetterCode ?? value;
         }
 
         private static List<SiteFacet> Count(IEnumerable<string> values)

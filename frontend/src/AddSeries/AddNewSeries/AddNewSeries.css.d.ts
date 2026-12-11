@@ -2,6 +2,10 @@
 // Please do not change this file!
 interface CssExports {
   'clearLookupButton': string;
+  'filter': string;
+  'filterBar': string;
+  'filterLabel': string;
+  'filterSummary': string;
   'helpText': string;
   'message': string;
   'noResults': string;

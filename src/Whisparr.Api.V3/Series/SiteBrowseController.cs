@@ -25,6 +25,7 @@ namespace Whisparr.Api.V3.Series
                                      [FromQuery] string network = null,
                                      [FromQuery] string country = null,
                                      [FromQuery] string category = null,
+                                     [FromQuery] string language = null,
                                      [FromQuery] bool hideInLibrary = false,
                                      [FromQuery] string sort = null)
         {
@@ -38,6 +39,7 @@ namespace Whisparr.Api.V3.Series
                 Network = network,
                 Country = country,
                 Category = category,
+                Language = language,
                 HideInLibrary = hideInLibrary,
                 Sort = sort
             });

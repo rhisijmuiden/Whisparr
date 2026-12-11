@@ -12,6 +12,7 @@ namespace NzbDrone.Core.MetadataSource.SiteCatalog
         public string Network { get; set; }
         public string Country { get; set; }
         public string Category { get; set; }
+        public string Language { get; set; }
         public bool HideInLibrary { get; set; }
 
         // title, latest, scenes or network

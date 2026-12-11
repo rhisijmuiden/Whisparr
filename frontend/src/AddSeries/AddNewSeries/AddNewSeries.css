@@ -58,3 +58,53 @@
 .searchResults {
   margin-top: 30px;
 }
+
+.filterBar {
+  display: grid;
+  align-items: end;
+  gap: 12px;
+  grid-template-columns: repeat(3, minmax(160px, 220px)) 1fr;
+
+  margin-top: 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--borderColor);
+  border-radius: 14px;
+  background-color: var(--cardBackgroundColor);
+  box-shadow: 0 1px 4px var(--cardShadowColor);
+}
+
+.filter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  margin: 0;
+  font-weight: normal;
+}
+
+.filterLabel {
+  color: var(--helpTextColor);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-weight: 600;
+  font-size: 11px;
+}
+
+.filterSummary {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+
+  color: var(--helpTextColor);
+}
+
+@media only screen and (max-width: $breakpointSmall) {
+  .filterBar {
+    grid-template-columns: 1fr;
+  }
+
+  .filterSummary {
+    justify-content: flex-start;
+  }
+}

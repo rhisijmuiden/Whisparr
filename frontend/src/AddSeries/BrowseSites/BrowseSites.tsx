@@ -42,6 +42,7 @@ interface BrowseSite {
   favicon?: string;
   inLibrary: boolean;
   country?: string;
+  language?: string;
   categories?: string[];
   status?: SiteStatus;
   statusReason?: 'metadata' | 'noNewScenes';
@@ -67,6 +68,7 @@ interface BrowseSitesPage {
     networks: SiteFacet[];
     countries: SiteFacet[];
     categories: SiteFacet[];
+    languages: SiteFacet[];
     statuses: SiteFacet[];
   };
   catalog: {
@@ -84,6 +86,7 @@ interface Filters {
   network: string;
   country: string;
   category: string;
+  language: string;
   sort: string;
   hideInLibrary: boolean;
 }
@@ -94,6 +97,7 @@ const DEFAULT_FILTERS: Filters = {
   network: '',
   country: '',
   category: '',
+  language: '',
   sort: 'title',
   hideInLibrary: false,
 };
@@ -122,6 +126,20 @@ function getCountryName(code: string) {
     }
 
     return regionNames.of(code.toUpperCase()) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+let languageNames: Intl.DisplayNames | null = null;
+
+export function getLanguageName(code: string) {
+  try {
+    if (!languageNames) {
+      languageNames = new Intl.DisplayNames(['en'], { type: 'language' });
+    }
+
+    return languageNames.of(code.toLowerCase()) ?? code;
   } catch {
     return code;
   }
@@ -392,6 +410,7 @@ function BrowseSites() {
       network: filters.network,
       country: filters.country,
       category: filters.category,
+      language: filters.language,
       sort: filters.sort,
       hideInLibrary: filters.hideInLibrary,
     },
@@ -436,7 +455,7 @@ function BrowseSites() {
         updateFilter('endedAfterMonths', Number(value));
       } else {
         updateFilter(
-          name as 'network' | 'country' | 'category' | 'sort',
+          name as 'network' | 'country' | 'category' | 'language' | 'sort',
           value
         );
       }
@@ -539,6 +558,25 @@ function BrowseSites() {
     [data, filters.category]
   );
 
+  const languageOptions = useMemo(() => {
+    const options = facetOptions(
+      data?.facets?.languages?.filter((f) => f.value),
+      translate('AllLanguages'),
+      filters.language,
+      getLanguageName
+    );
+    const unknown = data?.facets?.languages?.find((f) => !f.value);
+
+    if (unknown) {
+      options.push({
+        key: 'none',
+        value: `${translate('LanguageUnknown')} (${unknown.count})`,
+      });
+    }
+
+    return options;
+  }, [data, filters.language]);
+
   const endedOptions: SelectInputOption[] = useMemo(
     () =>
       [3, 6, 12, 24].map((m) => ({
@@ -570,6 +608,7 @@ function BrowseSites() {
     filters.network !== '' ||
     filters.country !== '' ||
     filters.category !== '' ||
+    filters.language !== '' ||
     filters.hideInLibrary;
 
   const totalPages = data?.totalPages ?? 1;
@@ -657,6 +696,19 @@ function BrowseSites() {
                 name="category"
                 value={filters.category}
                 values={categoryOptions}
+                isDisabled={!isCatalog}
+                onChange={handleSelectChange}
+              />
+            </label>
+
+            <label className={styles.filter}>
+              <span className={styles.filterLabel}>
+                {translate('Language')}
+              </span>
+              <SelectInput
+                name="language"
+                value={filters.language}
+                values={languageOptions}
                 isDisabled={!isCatalog}
                 onChange={handleSelectChange}
               />

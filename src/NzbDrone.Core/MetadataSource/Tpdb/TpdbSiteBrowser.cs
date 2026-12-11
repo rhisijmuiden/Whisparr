@@ -42,6 +42,7 @@ namespace NzbDrone.Core.MetadataSource.Tpdb
         public List<SiteFacet> Networks { get; set; } = new List<SiteFacet>();
         public List<SiteFacet> Countries { get; set; } = new List<SiteFacet>();
         public List<SiteFacet> Categories { get; set; } = new List<SiteFacet>();
+        public List<SiteFacet> Languages { get; set; } = new List<SiteFacet>();
         public List<SiteFacet> Statuses { get; set; } = new List<SiteFacet>();
     }
 
@@ -73,6 +74,7 @@ namespace NzbDrone.Core.MetadataSource.Tpdb
         public bool InLibrary { get; set; }
 
         public string Country { get; set; }
+        public string Language { get; set; }
         public List<string> Categories { get; set; } = new List<string>();
 
         // active, ended or unknown (not checked yet)

@@ -114,6 +114,25 @@ namespace NzbDrone.Core.Test.MetadataSource.SiteCatalog
             Run(new SiteBrowseFilter { Sort = "latest", PageSize = 2, Page = 3 }).Ids.Should().Equal(2, 4);
         }
 
+        [Test]
+        public void should_filter_on_language()
+        {
+            var entries = new List<SiteCatalogEntry>
+            {
+                new SiteCatalogEntry { TpdbId = 1, Title = "A", Language = "ces", Categories = new List<string>() },
+                new SiteCatalogEntry { TpdbId = 2, Title = "B", Language = "cs", Categories = new List<string>() },
+                new SiteCatalogEntry { TpdbId = 3, Title = "C", Language = "EN", Categories = new List<string>() },
+                new SiteCatalogEntry { TpdbId = 4, Title = "D", Categories = new List<string>() }
+            };
+
+            var page = SiteCatalogService.Filter(entries, new SiteBrowseFilter { Language = "cs" }, new HashSet<int>(), Now);
+            page.Records.Select(r => r.TpdbId).Should().BeEquivalentTo(new[] { 1, 2 });
+            page.Facets.Languages.Should().Contain(f => f.Value == "cs" && f.Count == 2);
+
+            SiteCatalogService.Filter(entries, new SiteBrowseFilter { Language = "none" }, new HashSet<int>(), Now)
+                .Records.Select(r => r.TpdbId).Should().BeEquivalentTo(new[] { 4 });
+        }
+
         [TestCase("https://www.example.de", "DE")]
         [TestCase("example.co.uk", "GB")]
         [TestCase("https://site.com.br/videos", "BR")]
