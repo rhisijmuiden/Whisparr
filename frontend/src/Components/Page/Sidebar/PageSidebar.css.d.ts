@@ -4,6 +4,7 @@ interface CssExports {
   'logo': string;
   'logoContainer': string;
   'logoLink': string;
+  'sectionLabel': string;
   'sidebar': string;
   'sidebarCloseButton': string;
   'sidebarContainer': string;

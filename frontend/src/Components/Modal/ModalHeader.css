@@ -3,6 +3,8 @@
 
   flex-shrink: 0;
   padding: 15px 50px 15px 30px;
-  border-bottom: 1px solid var(--borderColor);
-  font-size: 18px;
+  border-bottom: 1px solid var(--hairline);
+  letter-spacing: -0.01em;
+  font-weight: 600;
+  font-size: 17px;
 }

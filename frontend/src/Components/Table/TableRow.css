@@ -1,5 +1,5 @@
 .row {
-  transition: background-color 500ms;
+  transition: background-color 150ms ease;
 
   &:hover {
     background-color: var(--tableRowHoverBackgroundColor);

@@ -1,8 +1,12 @@
 .headerCell {
   padding: 8px;
   border: none !important;
+  color: var(--helpTextColor);
   text-align: left;
-  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 600;
+  font-size: 11px;
 }
 
 .sortIcon {

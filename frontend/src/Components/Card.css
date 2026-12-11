@@ -2,10 +2,12 @@
   position: relative;
   margin: 10px;
   padding: 10px;
-  border-radius: 3px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radiusLarge);
   background-color: var(--cardBackgroundColor);
-  box-shadow: 0 0 10px 1px var(--cardShadowColor);
+  box-shadow: var(--elevation2);
   color: var(--defaultColor);
+  transition: border-color 200ms ease, box-shadow 200ms ease, transform 200ms ease;
 }
 
 .underlay {

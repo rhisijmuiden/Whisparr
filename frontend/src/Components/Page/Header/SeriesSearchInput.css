@@ -1,6 +1,20 @@
 .wrapper {
   display: flex;
   align-items: center;
+  margin-left: 20px;
+  padding: 0 4px 0 14px;
+  height: 36px;
+  border: 1px solid var(--hairlineStrong);
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.04);
+  color: var(--sidebarColor);
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+
+  &:focus-within {
+    border-color: var(--inputFocusBorderColor);
+    background-color: rgba(255, 255, 255, 0.06);
+    box-shadow: 0 0 0 3px var(--inputFocusBoxShadowColor);
+  }
 }
 
 .loading {
@@ -16,10 +30,10 @@
 }
 
 .input {
-  margin-left: 8px;
-  width: 200px;
+  margin-left: 4px;
+  width: 280px;
+  height: 34px;
   border: none;
-  border-bottom: solid 1px var(--white);
   border-radius: 0;
   background-color: transparent;
   box-shadow: none;
@@ -27,13 +41,13 @@
   transition: border 0.3s ease-out;
 
   &::placeholder {
-    color: var(--white);
+    color: var(--sidebarColor);
     transition: color 0.3s ease-out;
   }
 
   &:focus {
     outline: 0;
-    border-bottom-color: transparent;
+    box-shadow: none;
 
     &::placeholder {
       color: transparent;

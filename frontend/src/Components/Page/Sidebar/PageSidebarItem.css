@@ -1,21 +1,38 @@
 .item {
-  border-left: 3px solid transparent;
+  position: relative;
+  margin: 1px 10px;
+  border-radius: var(--radiusMedium);
   color: var(--sidebarColor);
-  transition: border-left 0.3s ease-in-out;
+  transition: background-color 150ms ease;
 }
 
 .isActiveItem {
-  border-left: 3px solid var(--themeAlternatePink);
+  background-color: var(--sidebarActiveBackgroundColor);
+
+  &::before {
+    position: absolute;
+    top: 9px;
+    left: -10px;
+    width: 3px;
+    height: 24px;
+    border-radius: 0 3px 3px 0;
+    background: var(--brandGradient);
+    content: '';
+  }
 }
 
 .link {
   display: block;
-  padding: 12px 24px;
+  padding: 10px 14px;
+  border-radius: var(--radiusMedium);
   color: var(--sidebarColor);
+  font-weight: 500;
+  transition: color 150ms ease, background-color 150ms ease;
 
   &:hover,
   &:focus {
-    color: var(--themePink);
+    background-color: rgba(255, 255, 255, 0.04);
+    color: var(--white);
     text-decoration: none;
   }
 }
@@ -23,25 +40,36 @@
 .childLink {
   composes: link;
 
-  padding: 10px 24px;
-  padding-left: 35px;
+  padding: 7px 14px;
+  padding-left: 41px;
+  font-weight: 400;
+  font-size: 13px;
 }
 
 .isActiveLink {
-  color: var(--themeAlternatePink);
+  color: var(--white);
+
+  .iconContainer {
+    color: var(--brandRose);
+  }
 }
 
 .isActiveParentLink {
-  background-color: var(--sidebarActiveBackgroundColor);
+  background-color: transparent;
 }
 
 .iconContainer {
   display: inline-block;
-  margin-right: 7px;
+  margin-right: 10px;
   width: 18px;
   text-align: center;
+  opacity: 0.9;
 }
 
 .status {
   float: right;
+}
+
+.childLink.isActiveLink {
+  background-color: rgba(255, 255, 255, 0.05);
 }

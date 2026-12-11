@@ -60,16 +60,19 @@ import {
   faFileCircleQuestion as fasFileCircleQuestion,
   faFileExport as fasFileExport,
   faFileInvoice as farFileInvoice,
+  faFilm as fasFilm,
   faFilter as fasFilter,
   faFlag as fasFlag,
   faFolderOpen as fasFolderOpen,
   faForward as fasForward,
+  faGauge as fasGauge,
   faHeart as fasHeart,
   faHistory as fasHistory,
   faHome as fasHome,
   faInfoCircle as fasInfoCircle,
   faLanguage as fasLanguage,
   faLaptop as fasLaptop,
+  faLayerGroup as fasLayerGroup,
   faLevelUpAlt as fasLevelUpAlt,
   faListCheck as fasListCheck,
   faMedkit as fasMedkit,
@@ -106,6 +109,7 @@ import {
   faTrashAlt as fasTrashAlt,
   faUser as fasUser,
   faUserPlus as fasUserPlus,
+  faUsers as fasUsers,
   faVial as fasVial,
   faWrench as fasWrench
 } from '@fortawesome/free-solid-svg-icons';
@@ -191,6 +195,10 @@ export const PARSE = fasCalculator;
 export const PAUSED = fasPause;
 export const PENDING = farClock;
 export const PROFILE = fasUser;
+export const PERFORMERS = fasUsers;
+export const JAV = fasFilm;
+export const SITES = fasLayerGroup;
+export const DASHBOARD = fasGauge;
 export const POSTER = fasTh;
 export const QUEUED = fasCloud;
 export const QUICK = fasRocket;
