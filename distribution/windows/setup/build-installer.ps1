@@ -53,12 +53,14 @@ function Get-Iscc {
 }
 
 function Use-BuildTools {
-    if (-not (Get-Command dotnet -ErrorAction SilentlyContinue) -and -not (Test-Path "$ToolsDir\dotnet\dotnet.exe")) {
+    $hasSdk = (Get-Command dotnet -ErrorAction SilentlyContinue) -and ((& dotnet --list-sdks 2>$null) -match '^10\.')
+    if (-not $hasSdk -and -not (Test-Path "$ToolsDir\dotnet\dotnet.exe")) {
         Step 'dotnet sdk'
         Invoke-WebRequest https://dot.net/v1/dotnet-install.ps1 -OutFile "$ToolsDir\dotnet-install.ps1" -UseBasicParsing
         & "$ToolsDir\dotnet-install.ps1" -Channel 10.0 -InstallDir "$ToolsDir\dotnet" -NoPath
     }
-    if (-not (Get-Command node -ErrorAction SilentlyContinue) -and -not (Test-Path "$ToolsDir\node\node.exe")) {
+    $hasNode = (Get-Command node -ErrorAction SilentlyContinue) -and ([int]((& node --version) -replace '^v(\d+).*', '$1') -ge 20)
+    if (-not $hasNode -and -not (Test-Path "$ToolsDir\node\node.exe")) {
         Step 'node'
         $nv = ((Invoke-RestMethod https://nodejs.org/dist/index.json) | Where-Object { $_.version -like 'v22.*' } | Select-Object -First 1).version
         Invoke-WebRequest "https://nodejs.org/dist/$nv/node-$nv-win-x64.zip" -OutFile "$ToolsDir\node.zip" -UseBasicParsing
