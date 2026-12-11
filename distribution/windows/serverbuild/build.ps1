@@ -75,7 +75,7 @@ try {
   }
 
   Step 'dotnet'
-  & dotnet msbuild -restore src\Whisparr.sln -p:SelfContained=True -p:Configuration=Release -p:Platform=Windows -p:RuntimeIdentifiers=win-x64 -t:PublishAllRids -v:m -nologo -nodeReuse:false
+  & dotnet msbuild -restore src\Whisparr.sln -p:SelfContained=True -p:Configuration=Release -p:Platform=Windows -p:RuntimeIdentifiers=win-x64 -t:PublishAllRids -v:m -nologo -nodeReuse:false -tl:off
   $dotnetExit = $LASTEXITCODE
   Step 'dotnet done'
 
