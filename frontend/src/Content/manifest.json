@@ -13,7 +13,7 @@
     }
   ],
   "start_url": "__URL_BASE__/",
-  "theme_color": "#3a3f51",
-  "background_color": "#3a3f51",
+  "theme_color": "#0b0b12",
+  "background_color": "#0b0b12",
   "display": "standalone"
 }

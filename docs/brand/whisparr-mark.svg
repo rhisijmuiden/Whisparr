@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Whisparr">
+  <defs>
+    <linearGradient id="wpBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FF4F9A"/>
+      <stop offset="0.55" stop-color="#C13CF0"/>
+      <stop offset="1" stop-color="#6D3BFF"/>
+    </linearGradient>
+    <radialGradient id="wpGlow" cx="0.22" cy="0.12" r="0.75">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.38"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="128" fill="url(#wpBg)"/>
+  <rect width="512" height="512" rx="128" fill="url(#wpGlow)"/>
+  <path d="M110 190 L178 362 L256 232 L334 362 L402 190" fill="none" stroke="#FFFFFF" stroke-width="50" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="256" cy="134" r="28" fill="#FFFFFF"/>
+  <path d="M318 112 a62 62 0 0 1 0 88" fill="none" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="18" stroke-linecap="round"/>
+</svg>

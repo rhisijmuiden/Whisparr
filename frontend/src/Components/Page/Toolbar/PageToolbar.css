@@ -4,8 +4,11 @@
   flex: 0 0 auto;
   padding: 0 20px;
   height: $toolbarHeight;
+  border-bottom: 1px solid var(--hairline);
   background-color: var(--toolbarBackgroundColor);
   color: var(--toolbarColor);
+  backdrop-filter: saturate(160%) blur(12px);
+
   line-height: 60px;
 }
 

@@ -28,6 +28,7 @@ const HEADER_HEIGHT = parseInt(dimensions.headerHeight);
 const SIDEBAR_WIDTH = parseInt(dimensions.sidebarWidth);
 
 interface SidebarItem {
+  section?: () => string;
   iconName?: IconName;
   title: string | (() => string);
   to: string;
@@ -46,7 +47,8 @@ interface SidebarItem {
 
 const LINKS: SidebarItem[] = [
   {
-    iconName: icons.SERIES_CONTINUING,
+    section: () => translate('SidebarLibrary'),
+    iconName: icons.SITES,
     title: () => translate('Sites'),
     to: '/',
     alias: '/series',
@@ -64,10 +66,6 @@ const LINKS: SidebarItem[] = [
         to: '/add/import',
       },
       {
-        title: () => translate('FollowedPerformers'),
-        to: '/performers',
-      },
-      {
         title: () => translate('Duplicates'),
         to: '/duplicates',
       },
@@ -75,7 +73,13 @@ const LINKS: SidebarItem[] = [
   },
 
   {
-    iconName: icons.SERIES_CONTINUING,
+    iconName: icons.PERFORMERS,
+    title: () => translate('Performers'),
+    to: '/performers',
+  },
+
+  {
+    iconName: icons.JAV,
     title: () => translate('Jav'),
     to: '/jav',
     children: [
@@ -93,6 +97,7 @@ const LINKS: SidebarItem[] = [
   },
 
   {
+    section: () => translate('SidebarDownloads'),
     iconName: icons.ACTIVITY,
     title: () => translate('Activity'),
     to: '/activity/queue',
@@ -107,12 +112,12 @@ const LINKS: SidebarItem[] = [
         to: '/activity/history',
       },
       {
-        title: () => translate('Blocklist'),
-        to: '/activity/blocklist',
-      },
-      {
         title: () => translate('AutoImport'),
         to: '/activity/autoimport',
+      },
+      {
+        title: () => translate('Blocklist'),
+        to: '/activity/blocklist',
       },
     ],
   },
@@ -134,13 +139,36 @@ const LINKS: SidebarItem[] = [
   },
 
   {
+    section: () => translate('SidebarManage'),
+    iconName: icons.DASHBOARD,
+    title: () => translate('HealthDashboard'),
+    to: '/system/dashboard',
+  },
+
+  {
     iconName: icons.SETTINGS,
     title: () => translate('Settings'),
     to: '/settings',
     children: [
       {
+        title: () => translate('General'),
+        to: '/settings/general',
+      },
+      {
+        title: () => translate('Ui'),
+        to: '/settings/ui',
+      },
+      {
         title: () => translate('MediaManagement'),
         to: '/settings/mediamanagement',
+      },
+      {
+        title: () => translate('MetadataSource'),
+        to: '/settings/metadatasource',
+      },
+      {
+        title: () => translate('Metadata'),
+        to: '/settings/metadata',
       },
       {
         title: () => translate('Profiles'),
@@ -171,24 +199,8 @@ const LINKS: SidebarItem[] = [
         to: '/settings/connect',
       },
       {
-        title: () => translate('Metadata'),
-        to: '/settings/metadata',
-      },
-      {
-        title: () => translate('MetadataSource'),
-        to: '/settings/metadatasource',
-      },
-      {
         title: () => translate('Tags'),
         to: '/settings/tags',
-      },
-      {
-        title: () => translate('General'),
-        to: '/settings/general',
-      },
-      {
-        title: () => translate('Ui'),
-        to: '/settings/ui',
       },
     ],
   },
@@ -198,10 +210,6 @@ const LINKS: SidebarItem[] = [
     title: () => translate('System'),
     to: '/system/status',
     children: [
-      {
-        title: () => translate('HealthDashboard'),
-        to: '/system/dashboard',
-      },
       {
         title: () => translate('Status'),
         to: '/system/status',
@@ -517,38 +525,42 @@ function PageSidebar({ isSidebarVisible, isSmallScreen }: PageSidebarProps) {
             const hasActiveChild = hasActiveChildLink(link, pathname);
 
             return (
-              <PageSidebarItem
-                key={link.to}
-                iconName={link.iconName}
-                title={link.title}
-                to={link.to}
-                statusComponent={
-                  isActiveParent || !childStatusComponent
-                    ? link.statusComponent
-                    : childStatusComponent
-                }
-                isActive={pathname === link.to && !hasActiveChild}
-                isActiveParent={isActiveParent}
-                isParentItem={!!link.children}
-                onPress={handleItemPress}
-              >
-                {link.children &&
-                  link.to === activeParent &&
-                  link.children.map((child) => {
-                    return (
-                      <PageSidebarItem
-                        key={child.to}
-                        title={child.title}
-                        to={child.to}
-                        isActive={pathname === child.to}
-                        isParentItem={false}
-                        isChildItem={true}
-                        statusComponent={child.statusComponent}
-                        onPress={handleItemPress}
-                      />
-                    );
-                  })}
-              </PageSidebarItem>
+              <React.Fragment key={link.to}>
+                {link.section ? (
+                  <div className={styles.sectionLabel}>{link.section()}</div>
+                ) : null}
+                <PageSidebarItem
+                  iconName={link.iconName}
+                  title={link.title}
+                  to={link.to}
+                  statusComponent={
+                    isActiveParent || !childStatusComponent
+                      ? link.statusComponent
+                      : childStatusComponent
+                  }
+                  isActive={pathname === link.to && !hasActiveChild}
+                  isActiveParent={isActiveParent}
+                  isParentItem={!!link.children}
+                  onPress={handleItemPress}
+                >
+                  {link.children &&
+                    link.to === activeParent &&
+                    link.children.map((child) => {
+                      return (
+                        <PageSidebarItem
+                          key={child.to}
+                          title={child.title}
+                          to={child.to}
+                          isActive={pathname === child.to}
+                          isParentItem={false}
+                          isChildItem={true}
+                          statusComponent={child.statusComponent}
+                          onPress={handleItemPress}
+                        />
+                      );
+                    })}
+                </PageSidebarItem>
+              </React.Fragment>
             );
           })}
         </div>

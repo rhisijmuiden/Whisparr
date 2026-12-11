@@ -11,6 +11,7 @@ interface CssExports {
   'right': string;
   'sidebarToggleContainer': string;
   'updateDot': string;
+  'wordmark': string;
 }
 export const cssExports: CssExports;
 export default cssExports;

@@ -1,3 +1,5 @@
+// Whisparr "Afterglow" light theme. Brand tokens: docs/brand/tokens.json
+
 const whisparrPink = '#ff69b4';
 const darkGray = '#888';
 const mediumGray = '#999';
@@ -10,7 +12,7 @@ const pink = '#ff69b4';
 const lightGray = '#ddd';
 const defaultColor = '#333';
 
-module.exports = {
+const base = {
   textColor: '#515253',
   defaultColor,
   disabledColor: '#999',
@@ -240,4 +242,74 @@ module.exports = {
   progressBarBackTextColor: darkGray,
   progressBarBackgroundColor: white,
   logEventsBackgroundColor: white
+};
+
+const rose = '#e0387f';
+const violet = '#7c3aed';
+const ink = '#101019';
+
+module.exports = {
+  ...base,
+
+  primaryColor: violet,
+  successColor: '#16a34a',
+  dangerColor: '#e11d48',
+  warningColor: '#d97706',
+  infoColor: '#0284c7',
+  pink: rose,
+  whisparrPink: rose,
+  sonarrBlue: rose,
+  helpTextColor: '#6b6b80',
+
+  brandRose: '#ff4f9a',
+  brandOrchid: '#c13cf0',
+  brandViolet: '#8b5cf6',
+  brandGradient: 'linear-gradient(135deg, #ff4f9a 0%, #c13cf0 55%, #6d3bff 100%)',
+  brandGlow: 'rgba(193, 60, 240, 0.25)',
+  surface1: '#ffffff',
+  surface2: '#ffffff',
+  surface3: '#f1f0f7',
+  surface4: '#e7e5f0',
+  hairline: 'rgba(16, 16, 25, 0.08)',
+  hairlineStrong: 'rgba(16, 16, 25, 0.14)',
+  radiusSmall: '6px',
+  radiusMedium: '10px',
+  radiusLarge: '14px',
+  elevation1: '0 1px 2px rgba(16, 16, 25, 0.06)',
+  elevation2: '0 8px 24px -10px rgba(16, 16, 25, 0.18), 0 2px 6px rgba(16, 16, 25, 0.06)',
+  elevation3: '0 24px 64px -16px rgba(16, 16, 25, 0.35), 0 0 0 1px rgba(16, 16, 25, 0.06)',
+  focusRing: '0 0 0 3px rgba(124, 58, 237, 0.3)',
+
+  themePink: rose,
+  themeAlternatePink: '#ff4f9a',
+  themeRed: '#e11d48',
+  themeDarkColor: ink,
+  themeLightColor: '#252536',
+  pageBackground: '#f6f5fb',
+
+  linkColor: violet,
+  linkHoverColor: '#5b21b6',
+
+  pageHeaderBackgroundColor: 'rgba(16, 16, 25, 0.92)',
+  sidebarColor: '#a1a1b5',
+  sidebarBackgroundColor: ink,
+  sidebarActiveBackgroundColor: 'rgba(255, 79, 154, 0.1)',
+
+  inputBorderColor: 'rgba(16, 16, 25, 0.16)',
+  inputFocusBorderColor: violet,
+  inputFocusBoxShadowColor: 'rgba(124, 58, 237, 0.25)',
+
+  primaryBackgroundColor: violet,
+  primaryBorderColor: violet,
+  primaryHoverBackgroundColor: '#6d28d9',
+  primaryHoverBorderColor: '#6d28d9',
+
+  iconButtonHoverColor: rose,
+  menuItemHoverColor: rose,
+  toobarButtonHoverColor: rose,
+  toobarButtonSelectedColor: rose,
+  modalCloseButtonHoverColor: rose,
+  sliderAccentColor: violet,
+  inputIconContainerBackgroundColor: '#f1f0f7',
+  calendarTodayBackgroundColor: 'rgba(124, 58, 237, 0.1)'
 };

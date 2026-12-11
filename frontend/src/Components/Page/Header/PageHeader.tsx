@@ -67,8 +67,9 @@ function PageHeader() {
           <img
             className={styles.logo}
             src={`${window.Whisparr.urlBase}/Content/Images/logo.svg`}
-            alt="Sonarr Logo"
+            alt="Whisparr Logo"
           />
+          <span className={styles.wordmark}>Whisparr</span>
         </Link>
       </div>
 

@@ -14,14 +14,18 @@
   height: 100%;
   background-color: var(--modalBackdropBackgroundColor);
   opacity: 1;
+  backdrop-filter: blur(6px);
 }
 
 .modal {
   position: relative;
   display: flex;
+  overflow: hidden;
   max-width: 90%;
   max-height: 90%;
-  border-radius: 6px;
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  box-shadow: var(--elevation3);
   opacity: 1;
 }
 

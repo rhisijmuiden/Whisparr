@@ -16,7 +16,25 @@
 html,
 body {
   color: var(--textColor);
-  font-family: 'Roboto', 'open sans', 'Helvetica Neue', 'Helvetica', 'Arial', sans-serif;
+  font-family: 'Inter', 'Roboto', 'open sans', 'Helvetica Neue', 'Helvetica', 'Arial', sans-serif;
+  font-feature-settings: 'cv11', 'ss01', 'tnum' 0;
+
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background-color: rgba(193, 60, 240, 0.35);
+  color: #fff;
+}
+
+html {
+  scrollbar-color: var(--scrollbarBackgroundColor) transparent;
+}
+
+a {
+  transition: color 150ms ease;
 }
 
 body {
