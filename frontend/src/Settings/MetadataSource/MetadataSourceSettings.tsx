@@ -26,6 +26,7 @@ interface MetadataSourceConfig {
   stashDbUrl: string;
   metadataCacheMinutes: number;
   rejectDuplicateVideos: boolean;
+  autoRemoveSmallerDuplicates: boolean;
 }
 
 interface CacheStatistics {
@@ -49,6 +50,7 @@ const EMPTY: EditableConfig = {
   stashDbUrl: 'https://stashdb.org/graphql',
   metadataCacheMinutes: 60,
   rejectDuplicateVideos: true,
+  autoRemoveSmallerDuplicates: false,
 };
 
 function toEditable(data?: MetadataSourceConfig): EditableConfig {
@@ -62,6 +64,7 @@ function toEditable(data?: MetadataSourceConfig): EditableConfig {
     stashDbUrl: data.stashDbUrl ?? EMPTY.stashDbUrl,
     metadataCacheMinutes: data.metadataCacheMinutes ?? 60,
     rejectDuplicateVideos: data.rejectDuplicateVideos ?? true,
+    autoRemoveSmallerDuplicates: data.autoRemoveSmallerDuplicates ?? false,
   };
 }
 
@@ -296,6 +299,20 @@ function MetadataSourceSettings() {
                   name="rejectDuplicateVideos"
                   value={values.rejectDuplicateVideos}
                   helpText={translate('RejectDuplicateVideosHelpText')}
+                  onChange={handleInputChange}
+                />
+              </FormGroup>
+
+              <FormGroup>
+                <FormLabel>
+                  {translate('AutoRemoveSmallerDuplicates')}
+                </FormLabel>
+
+                <FormInputGroup
+                  type={inputTypes.CHECK}
+                  name="autoRemoveSmallerDuplicates"
+                  value={values.autoRemoveSmallerDuplicates}
+                  helpText={translate('AutoRemoveSmallerDuplicatesHelpText')}
                   onChange={handleInputChange}
                 />
               </FormGroup>

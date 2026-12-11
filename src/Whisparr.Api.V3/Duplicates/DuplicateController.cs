@@ -11,13 +11,13 @@ namespace Whisparr.Api.V3.Duplicates
     [V3ApiController("duplicate")]
     public class DuplicateController : Controller
     {
-        private readonly IVideoHashService _videoHashService;
+        private readonly IDuplicateCleanupService _duplicateCleanupService;
         private readonly ISeriesService _seriesService;
         private readonly IEpisodeService _episodeService;
 
-        public DuplicateController(IVideoHashService videoHashService, ISeriesService seriesService, IEpisodeService episodeService)
+        public DuplicateController(IDuplicateCleanupService duplicateCleanupService, ISeriesService seriesService, IEpisodeService episodeService)
         {
-            _videoHashService = videoHashService;
+            _duplicateCleanupService = duplicateCleanupService;
             _seriesService = seriesService;
             _episodeService = episodeService;
         }
@@ -26,7 +26,10 @@ namespace Whisparr.Api.V3.Duplicates
         [Produces("application/json")]
         public List<DuplicateGroupResource> GetDuplicates()
         {
-            var groups = _videoHashService.GetDuplicateGroups();
+            // Each group lists the file that is kept (largest) first, followed by the smaller or identical copies.
+            var groups = _duplicateCleanupService.GetPlan()
+                                                 .Select(g => new { g.Match, g.Savings, Keep = g.Keep, Files = new[] { g.Keep }.Concat(g.Remove).ToList() })
+                                                 .ToList();
             var series = _seriesService.GetSeries(groups.SelectMany(g => g.Files).Select(f => f.SeriesId).Distinct())
                                        .ToDictionary(s => s.Id);
 
@@ -39,8 +42,10 @@ namespace Whisparr.Api.V3.Duplicates
 
             return groups.Select(g => new DuplicateGroupResource
             {
-                OsHash = g.OsHash,
-                Size = g.Size,
+                OsHash = g.Keep.OsHash,
+                Size = g.Keep.Size,
+                Match = g.Match,
+                Savings = g.Savings,
                 Files = g.Files.Select(f =>
                 {
                     series.TryGetValue(f.SeriesId, out var site);
@@ -48,6 +53,7 @@ namespace Whisparr.Api.V3.Duplicates
                     return new DuplicateFileResource
                     {
                         Id = f.Id,
+                        Keep = f.Id == g.Keep.Id,
                         SeriesId = f.SeriesId,
                         SeriesTitle = site?.Title,
                         TitleSlug = site?.TitleSlug,
@@ -69,12 +75,15 @@ namespace Whisparr.Api.V3.Duplicates
     {
         public string OsHash { get; set; }
         public long Size { get; set; }
+        public DuplicateCleanupMatch Match { get; set; }
+        public long Savings { get; set; }
         public List<DuplicateFileResource> Files { get; set; }
     }
 
     public class DuplicateFileResource
     {
         public int Id { get; set; }
+        public bool Keep { get; set; }
         public int SeriesId { get; set; }
         public string SeriesTitle { get; set; }
         public string TitleSlug { get; set; }

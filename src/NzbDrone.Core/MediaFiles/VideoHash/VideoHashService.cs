@@ -5,6 +5,7 @@ using NLog;
 using NzbDrone.Common.Disk;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Common.Instrumentation.Extensions;
+using NzbDrone.Core.Configuration;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.Parser.Model;
 using NzbDrone.Core.Tv;
@@ -33,10 +34,19 @@ namespace NzbDrone.Core.MediaFiles.VideoHash
         private readonly IMediaFileRepository _mediaFileRepository;
         private readonly ISeriesService _seriesService;
         private readonly IDiskProvider _diskProvider;
+        private readonly IConfigService _configService;
+        private readonly IManageCommandQueue _commandQueueManager;
         private readonly Logger _logger;
 
-        public VideoHashService(IMediaFileRepository mediaFileRepository, ISeriesService seriesService, IDiskProvider diskProvider, Logger logger)
+        public VideoHashService(IMediaFileRepository mediaFileRepository,
+                                ISeriesService seriesService,
+                                IDiskProvider diskProvider,
+                                IConfigService configService,
+                                IManageCommandQueue commandQueueManager,
+                                Logger logger)
         {
+            _configService = configService;
+            _commandQueueManager = commandQueueManager;
             _mediaFileRepository = mediaFileRepository;
             _seriesService = seriesService;
             _diskProvider = diskProvider;
@@ -129,6 +139,11 @@ namespace NzbDrone.Core.MediaFiles.VideoHash
             }
 
             _logger.ProgressInfo("Finished hashing video files ({0} new)", total);
+
+            if (_configService.AutoRemoveSmallerDuplicates)
+            {
+                _commandQueueManager.Push(new RemoveSmallerDuplicatesCommand());
+            }
         }
 
         public static string GetFullPath(EpisodeFile file, Dictionary<int, string> seriesPaths)
