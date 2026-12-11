@@ -701,6 +701,8 @@ begin
   else ServiceRadio.Checked := True;
   if ExistingInstall then
     DesktopCheck.Checked := FileExists(ExpandConstant('{autodesktop}\Whisparr.lnk'));
+  if GetPreviousData('Firewall', '') <> '' then
+    FirewallCheck.Checked := IsYes(GetPreviousData('Firewall', ''));
 
   if ServiceExists then
   begin
@@ -722,6 +724,10 @@ procedure RegisterPreviousData(PreviousDataKey: Integer);
 begin
   SetPreviousData(PreviousDataKey, 'DataFolder', GetDataFolder(''));
   SetPreviousData(PreviousDataKey, 'StartMode', GetStartMode(''));
+  if FirewallCheck.Checked then
+    SetPreviousData(PreviousDataKey, 'Firewall', 'yes')
+  else
+    SetPreviousData(PreviousDataKey, 'Firewall', 'no');
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
