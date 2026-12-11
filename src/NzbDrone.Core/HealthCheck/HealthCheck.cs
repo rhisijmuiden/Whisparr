@@ -119,6 +119,7 @@ namespace NzbDrone.Core.HealthCheck
         UpdateStartupNotWritable,
         UpdateStartupTranslocation,
         UpdateUiNotWritable,
-        WatchFolderProblem
+        WatchFolderProblem,
+        SiteOutsideRootFolder
     }
 }

@@ -129,5 +129,23 @@ namespace NzbDrone.Core.Test.TvTests
             Mocker.GetMock<IBuildFileNames>()
                   .Verify(v => v.GetSeriesFolder(It.IsAny<Series>(), null), Times.Never());
         }
+
+        [Test]
+        public void should_not_merge_into_destination_that_already_has_files()
+        {
+            Mocker.GetMock<IDiskProvider>()
+                  .Setup(s => s.GetFiles(_command.DestinationPath, true))
+                  .Returns(new[] { Path.Combine(_command.DestinationPath, "other.mp4") });
+
+            Subject.Execute(_command);
+
+            ExceptionVerification.ExpectedErrors(1);
+
+            Mocker.GetMock<IDiskTransferService>()
+                  .Verify(v => v.TransferFolder(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TransferMode>()), Times.Never());
+
+            Mocker.GetMock<ISeriesService>()
+                  .Verify(v => v.UpdateSeries(It.Is<Series>(x => x.Path == _command.SourcePath), It.IsAny<bool>(), It.IsAny<bool>()), Times.Once());
+        }
     }
 }
