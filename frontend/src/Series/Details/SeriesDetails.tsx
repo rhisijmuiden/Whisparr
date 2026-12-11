@@ -35,6 +35,8 @@ import DeleteSeriesModal from 'Series/Delete/DeleteSeriesModal';
 import EditSeriesModal from 'Series/Edit/EditSeriesModal';
 import SeriesHistoryModal from 'Series/History/SeriesHistoryModal';
 import MonitoringOptionsModal from 'Series/MonitoringOptions/MonitoringOptionsModal';
+import MoveSiteFolderModal from 'Series/MoveFolder/MoveSiteFolderModal';
+import SiteOutsideRootFolderAlert from 'Series/MoveFolder/SiteOutsideRootFolderAlert';
 import SiteRipInteractiveSearchModal from 'Series/Search/SiteRipInteractiveSearchModal';
 import { Image, SeriesStatus, Statistics } from 'Series/Series';
 import SeriesGenres from 'Series/SeriesGenres';
@@ -245,6 +247,7 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
   const [isManageEpisodesOpen, setIsManageEpisodesOpen] = useState(false);
   const [isEditSeriesModalOpen, setIsEditSeriesModalOpen] = useState(false);
   const [isDeleteSeriesModalOpen, setIsDeleteSeriesModalOpen] = useState(false);
+  const [isMoveFolderModalOpen, setIsMoveFolderModalOpen] = useState(false);
   const [isSeriesHistoryModalOpen, setIsSeriesHistoryModalOpen] =
     useState(false);
   const [isMonitorOptionsModalOpen, setIsMonitorOptionsModalOpen] =
@@ -299,6 +302,14 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
 
   const handleEditSeriesModalClose = useCallback(() => {
     setIsEditSeriesModalOpen(false);
+  }, []);
+
+  const handleMoveFolderPress = useCallback(() => {
+    setIsMoveFolderModalOpen(true);
+  }, []);
+
+  const handleMoveFolderModalClose = useCallback(() => {
+    setIsMoveFolderModalOpen(false);
   }, []);
 
   const handleDeleteSeriesPress = useCallback(() => {
@@ -547,6 +558,13 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
             label={translate('Edit')}
             iconName={icons.EDIT}
             onPress={handleEditSeriesPress}
+          />
+
+          <PageToolbarButton
+            label={translate('MoveSiteFolder')}
+            iconName={icons.FOLDER_OPEN}
+            title={translate('MoveSiteFolderTooltip')}
+            onPress={handleMoveFolderPress}
           />
 
           <PageToolbarButton
@@ -819,6 +837,11 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
         </div>
 
         <div className={styles.contentContainer}>
+          <SiteOutsideRootFolderAlert
+            path={path}
+            onMovePress={handleMoveFolderPress}
+          />
+
           {!isPopulated && !episodesError && !episodeFilesError ? (
             <LoadingIndicator />
           ) : null}
@@ -891,6 +914,12 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
           isOpen={isSeriesHistoryModalOpen}
           seriesId={seriesId}
           onModalClose={handleSeriesHistoryModalClose}
+        />
+
+        <MoveSiteFolderModal
+          isOpen={isMoveFolderModalOpen}
+          seriesId={seriesId}
+          onModalClose={handleMoveFolderModalClose}
         />
 
         <EditSeriesModal

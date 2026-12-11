@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using NLog;
 using NzbDrone.Common.Disk;
 using NzbDrone.Common.Extensions;
@@ -56,6 +57,16 @@ namespace NzbDrone.Core.Tv
             else
             {
                 _logger.ProgressInfo("Moving {0} from '{1}' to '{2}'", series.Title, sourcePath, destinationPath);
+            }
+
+            if (!sourcePath.PathEquals(destinationPath, System.StringComparison.InvariantCultureIgnoreCase) &&
+                _diskProvider.FolderExists(destinationPath) &&
+                _diskProvider.GetFiles(destinationPath, true).Any())
+            {
+                _logger.Error("Destination folder '{0}' for '{1}' already contains files, not moving to avoid merging two folders. Pick an empty or new folder.", destinationPath, series.Title);
+
+                RevertPath(series.Id, sourcePath);
+                return;
             }
 
             try

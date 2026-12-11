@@ -1,0 +1,67 @@
+.flow {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+
+  align-items: stretch;
+  gap: 12px;
+
+  margin-bottom: 24px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px;
+  min-width: 0;
+  border: 1px solid var(--borderColor);
+  border-radius: 10px;
+  background: var(--cardBackgroundColor);
+  gap: 6px;
+}
+
+.cardLabel {
+  color: var(--helpTextColor);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.path {
+  word-break: break-all;
+  font-size: 13px;
+  font-family: $monoSpaceFontFamily;
+}
+
+.meta {
+  color: var(--helpTextColor);
+  font-size: 12px;
+}
+
+.arrow {
+  display: flex;
+  align-items: center;
+  color: var(--primaryColor);
+}
+
+.list {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.leftButton {
+  composes: button from '~Components/Link/Button.css';
+
+  margin-right: auto;
+}
+
+@media only screen and (max-width: $breakpointSmall) {
+  .flow {
+    grid-template-columns: 1fr;
+  }
+
+  .arrow {
+    justify-content: center;
+    transform: rotate(90deg);
+  }
+}
