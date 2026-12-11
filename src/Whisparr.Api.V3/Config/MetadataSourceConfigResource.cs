@@ -10,6 +10,7 @@ namespace Whisparr.Api.V3.Config
         public string StashDbUrl { get; set; }
         public int MetadataCacheMinutes { get; set; }
         public bool RejectDuplicateVideos { get; set; }
+        public bool AutoRemoveSmallerDuplicates { get; set; }
     }
 
     public static class MetadataSourceConfigResourceMapper
@@ -22,7 +23,8 @@ namespace Whisparr.Api.V3.Config
                 StashDbApiKey = model.StashDbApiKey,
                 StashDbUrl = model.StashDbUrl,
                 MetadataCacheMinutes = model.MetadataCacheMinutes,
-                RejectDuplicateVideos = model.RejectDuplicateVideos
+                RejectDuplicateVideos = model.RejectDuplicateVideos,
+                AutoRemoveSmallerDuplicates = model.AutoRemoveSmallerDuplicates
             };
         }
     }
