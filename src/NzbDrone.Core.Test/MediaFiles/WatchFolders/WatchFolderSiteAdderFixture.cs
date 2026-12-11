@@ -108,5 +108,28 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
             Subject.TryAddSite(_watchFolder, File(@"Blacked\a.mp4")).Should().BeNull();
             ExceptionVerification.ExpectedWarns(1);
         }
+
+        [Test]
+        public void should_try_studio_from_video_hash_first()
+        {
+            GivenSearchResult("Tushy", new Series { TvdbId = 9, Title = "Tushy" });
+
+            var result = Subject.TryAddSite(_watchFolder, File(@"video_0001.mp4"), new[] { "Tushy" });
+
+            result.FoundBy.Should().Be("Tushy");
+            result.IsNew.Should().BeTrue();
+        }
+
+        [Test]
+        public void should_not_add_anything_in_dry_run()
+        {
+            GivenSearchResult("Blacked", new Series { TvdbId = 7, Title = "Blacked" });
+
+            var result = Subject.TryAddSite(_watchFolder, File(@"Blacked\some scene.mp4"), null, true);
+
+            result.Series.Title.Should().Be("Blacked");
+            result.Series.Id.Should().Be(0);
+            Mocker.GetMock<IAddSeriesService>().Verify(s => s.AddSeries(It.IsAny<Series>()), Times.Never());
+        }
     }
 }

@@ -29,6 +29,8 @@ import getQueryPath from 'Utilities/Fetch/getQueryPath';
 import formatBytes from 'Utilities/Number/formatBytes';
 import getErrorMessage from 'Utilities/Object/getErrorMessage';
 import translate from 'Utilities/String/translate';
+import LearnedRules, { RULES_PATH } from './LearnedRules';
+import ReviewPanel, { ConfidenceBadge } from './ReviewPanel';
 import styles from './AutoImport.css';
 
 type ImportMode = 'move' | 'copy';
@@ -42,7 +44,14 @@ type MonitorType =
   | 'latestSeason'
   | 'none';
 
-type ItemStatus = 'waiting' | 'imported' | 'noMatch' | 'rejected' | 'failed';
+type ItemStatus =
+  | 'waiting'
+  | 'imported'
+  | 'noMatch'
+  | 'rejected'
+  | 'failed'
+  | 'needsReview'
+  | 'preview';
 
 type StatusFilter = 'problems' | 'all' | ItemStatus;
 
@@ -56,6 +65,8 @@ interface WatchFolder {
   autoAddRootFolderPath?: string;
   autoAddQualityProfileId: number;
   autoAddMonitor: MonitorType;
+  dryRun: boolean;
+  minimumConfidence: number;
   lastScan?: string;
   lastScanError?: string;
   lastScanDetail?: string;
@@ -68,6 +79,8 @@ interface WatchFolder {
   noMatch: number;
   rejected: number;
   failed: number;
+  needsReview: number;
+  preview: number;
 }
 
 interface WatchFolderItem {
@@ -87,6 +100,9 @@ interface WatchFolderItem {
   attempts: number;
   firstSeen: string;
   lastAttempt: string;
+  confidence?: number;
+  episodeId?: number;
+  candidateCount: number;
 }
 
 interface WatchFolderForm {
@@ -99,6 +115,8 @@ interface WatchFolderForm {
   autoAddRootFolderPath?: string;
   autoAddQualityProfileId: number;
   autoAddMonitor: MonitorType;
+  dryRun: boolean;
+  minimumConfidence: number;
 }
 
 const FOLDERS_PATH = '/watchfolder';
@@ -113,6 +131,8 @@ const EMPTY_FORM: WatchFolderForm = {
   autoAddRootFolderPath: '',
   autoAddQualityProfileId: 0,
   autoAddMonitor: 'existing',
+  dryRun: false,
+  minimumConfidence: 80,
 };
 
 const STATUS_STATE: Record<ItemStatus, 'ok' | 'info' | 'warning' | 'error'> = {
@@ -121,6 +141,8 @@ const STATUS_STATE: Record<ItemStatus, 'ok' | 'info' | 'warning' | 'error'> = {
   noMatch: 'warning',
   rejected: 'warning',
   failed: 'error',
+  needsReview: 'info',
+  preview: 'info',
 };
 
 const STATUS_LABEL: Record<ItemStatus, string> = {
@@ -129,11 +151,15 @@ const STATUS_LABEL: Record<ItemStatus, string> = {
   noMatch: 'WatchFolderStatusNoMatch',
   rejected: 'WatchFolderStatusRejected',
   failed: 'WatchFolderStatusFailed',
+  needsReview: 'WatchFolderStatusNeedsReview',
+  preview: 'WatchFolderStatusPreview',
 };
 
 const FILTERS: StatusFilter[] = [
+  'needsReview',
   'problems',
   'all',
+  'preview',
   'imported',
   'waiting',
   'noMatch',
@@ -255,6 +281,11 @@ function AutoImport() {
     queryClient.invalidateQueries({ queryKey: [FOLDERS_PATH] });
     queryClient.invalidateQueries({ queryKey: [ITEMS_PATH] });
   }, [queryClient]);
+
+  const refreshAll = useCallback(() => {
+    refresh();
+    queryClient.invalidateQueries({ queryKey: [RULES_PATH] });
+  }, [refresh, queryClient]);
 
   useEffect(() => {
     if (wasScanning && !isScanning) {
@@ -405,6 +436,7 @@ function AutoImport() {
       return all.filter(
         (i) =>
           i.status === 'failed' ||
+          i.status === 'needsReview' ||
           i.status === 'noMatch' ||
           i.status === 'rejected'
       );
@@ -420,9 +452,10 @@ function AutoImport() {
       (acc, f) => ({
         imported: acc.imported + f.imported,
         waiting: acc.waiting + f.waiting,
+        review: acc.review + f.needsReview,
         problems: acc.problems + f.noMatch + f.rejected + f.failed,
       }),
-      { imported: 0, waiting: 0, problems: 0 }
+      { imported: 0, waiting: 0, review: 0, problems: 0 }
     );
   }, [folders.data]);
 
@@ -480,6 +513,10 @@ function AutoImport() {
             <div className={styles.stat}>
               <span className={styles.statValue}>{totals.waiting}</span>
               <span>{translate('WatchFolderStatusWaiting')}</span>
+            </div>
+            <div className={styles.stat}>
+              <span className={styles.statValue}>{totals.review}</span>
+              <span>{translate('WatchFolderStatusNeedsReview')}</span>
             </div>
             <div className={styles.stat}>
               <span className={styles.statValue}>{totals.problems}</span>
@@ -587,6 +624,31 @@ function AutoImport() {
             ) : null}
 
             <FormGroup>
+              <FormLabel>{translate('WatchFolderMinimumConfidence')}</FormLabel>
+              <FormInputGroup
+                type={inputTypes.NUMBER}
+                name="minimumConfidence"
+                value={form.minimumConfidence}
+                min={0}
+                max={100}
+                unit="%"
+                helpText={translate('WatchFolderMinimumConfidenceHelpText')}
+                onChange={handleFormChange}
+              />
+            </FormGroup>
+
+            <FormGroup>
+              <FormLabel>{translate('WatchFolderDryRun')}</FormLabel>
+              <FormInputGroup
+                type={inputTypes.CHECK}
+                name="dryRun"
+                value={form.dryRun}
+                helpText={translate('WatchFolderDryRunHelpText')}
+                onChange={handleFormChange}
+              />
+            </FormGroup>
+
+            <FormGroup>
               <FormLabel>{translate('Enabled')}</FormLabel>
               <FormInputGroup
                 type={inputTypes.CHECK}
@@ -673,6 +735,12 @@ function AutoImport() {
                   </div>
 
                   <div className={styles.chips}>
+                    {folder.dryRun ? (
+                      <Label kind={kinds.WARNING}>
+                        <Icon name={icons.VIEW} />{' '}
+                        {translate('WatchFolderDryRun')}
+                      </Label>
+                    ) : null}
                     {folder.autoAddSites ? (
                       <Label kind={kinds.SUCCESS}>
                         <Icon name={icons.ADD} />{' '}
@@ -722,6 +790,12 @@ function AutoImport() {
                     <span className={styles.counterError}>
                       {folder.failed} {translate('WatchFolderStatusFailed')}
                     </span>
+                    {folder.needsReview ? (
+                      <span className={styles.counterInfo}>
+                        {folder.needsReview}{' '}
+                        {translate('WatchFolderStatusNeedsReview')}
+                      </span>
+                    ) : null}
                   </div>
 
                   <div className={styles.folderFooter}>
@@ -757,6 +831,8 @@ function AutoImport() {
                             autoAddQualityProfileId:
                               folder.autoAddQualityProfileId,
                             autoAddMonitor: folder.autoAddMonitor,
+                            dryRun: folder.dryRun,
+                            minimumConfidence: folder.minimumConfidence,
                           });
                         }}
                       >
@@ -776,6 +852,8 @@ function AutoImport() {
             })}
           </div>
         </section>
+
+        <LearnedRules />
 
         <section className={styles.section}>
           <div className={styles.sectionHeader}>
@@ -825,8 +903,16 @@ function AutoImport() {
                     <div className={styles.itemReason}>
                       <strong>{translate(STATUS_LABEL[item.status])}</strong>
                       {item.reason ? ` · ${translate(item.reason)}` : null}
+                      <ConfidenceBadge value={item.confidence} />
                     </div>
                     <ItemDetail item={item} />
+                    {item.status === 'needsReview' ? (
+                      <ReviewPanel
+                        itemId={item.id}
+                        suggestedEpisodeId={item.episodeId}
+                        onDone={refreshAll}
+                      />
+                    ) : null}
                     {item.matchedBy ? (
                       <div className={styles.itemDetail}>
                         {describeMatch(item.matchedBy)}

@@ -1,8 +1,11 @@
+using System.Collections.Generic;
 using System.IO;
 using FluentAssertions;
 using Moq;
 using NUnit.Framework;
+using NzbDrone.Core.MediaFiles.VideoHash;
 using NzbDrone.Core.MediaFiles.WatchFolders;
+using NzbDrone.Core.MetadataSource.StashDb;
 using NzbDrone.Core.Parser;
 using NzbDrone.Core.Test.Framework;
 using NzbDrone.Core.Tv;
@@ -107,6 +110,52 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
 
             result.Series.Should().Be(other);
             result.MatchedBy.Should().Be("SceneTitle");
+        }
+
+        [Test]
+        public void should_use_learned_folder_rule_first()
+        {
+            var watchFolder = new WatchFolder { Id = 3, Path = _root };
+            Mocker.GetMock<IWatchFolderRuleRepository>()
+                  .Setup(s => s.GetByWatchFolder(3))
+                  .Returns(new List<WatchFolderRule> { new WatchFolderRule { FolderPath = Path.Combine(_root, "Mixed"), SeriesId = 7 } });
+            Mocker.GetMock<ISeriesService>().Setup(s => s.GetSeries(7)).Returns(_brazzers);
+
+            var result = Subject.Resolve(watchFolder, Path.Combine(_root, "Mixed", "Sub", "random.mp4"));
+
+            result.Series.Should().Be(_brazzers);
+            result.MatchedBy.Should().Be("Learned");
+        }
+
+        [Test]
+        public void should_find_site_by_video_hash()
+        {
+            Mocker.GetMock<IStashDbProxy>().SetupGet(s => s.CanLookUpHashes).Returns(true);
+            Mocker.GetMock<IVideoHashService>().Setup(s => s.TryComputeHash(It.IsAny<string>())).Returns("abc");
+            Mocker.GetMock<IStashDbProxy>()
+                  .Setup(s => s.FindByOsHashAnywhere("abc"))
+                  .Returns(new List<StashDbScene> { new StashDbScene { Studio = "Brazzers Exxtra", ParentStudio = "Brazzers" } });
+            Mocker.GetMock<ISeriesService>().Setup(s => s.FindByTitle("Brazzers")).Returns(_brazzers);
+
+            var result = Subject.Resolve(_root, Path.Combine(_root, "video_0001.mp4"));
+
+            result.Series.Should().Be(_brazzers);
+            result.MatchedBy.Should().Be("Hash");
+        }
+
+        [Test]
+        public void should_suggest_hash_studio_that_is_not_in_library()
+        {
+            Mocker.GetMock<IStashDbProxy>().SetupGet(s => s.CanLookUpHashes).Returns(true);
+            Mocker.GetMock<IVideoHashService>().Setup(s => s.TryComputeHash(It.IsAny<string>())).Returns("abc");
+            Mocker.GetMock<IStashDbProxy>()
+                  .Setup(s => s.FindByOsHashAnywhere("abc"))
+                  .Returns(new List<StashDbScene> { new StashDbScene { Studio = "Tushy" } });
+
+            var result = Subject.Resolve(_root, Path.Combine(_root, "video_0001.mp4"));
+
+            result.Series.Should().BeNull();
+            result.SuggestedSites.Should().Contain("Tushy");
         }
     }
 }

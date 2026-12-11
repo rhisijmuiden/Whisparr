@@ -20,6 +20,9 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
 
         // The file or folder name the site was found by
         public string FoundBy { get; set; }
+
+        // False when the site turned out to be in the library already (under another name)
+        public bool IsNew { get; set; }
     }
 
     public interface IWatchFolderSiteAdder
@@ -28,7 +31,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
         /// Looks up the site of a file that matched nothing in the library and adds it.
         /// Returns null when no site with exactly that name exists in the metadata source.
         /// </summary>
-        WatchFolderSiteAddResult TryAddSite(WatchFolder watchFolder, string filePath);
+        WatchFolderSiteAddResult TryAddSite(WatchFolder watchFolder, string filePath, IEnumerable<string> extraCandidates = null, bool dryRun = false);
 
         void StartScan();
     }
@@ -88,7 +91,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             }
         }
 
-        public WatchFolderSiteAddResult TryAddSite(WatchFolder watchFolder, string filePath)
+        public WatchFolderSiteAddResult TryAddSite(WatchFolder watchFolder, string filePath, IEnumerable<string> extraCandidates = null, bool dryRun = false)
         {
             lock (_lock)
             {
@@ -97,13 +100,20 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
                     return null;
                 }
 
-                foreach (var candidate in GetCandidates(watchFolder.Path, filePath))
-                {
-                    var series = FindAndAdd(watchFolder, candidate);
+                // Studios the video hash pointed at come first, they are the most reliable
+                var candidates = (extraCandidates ?? Enumerable.Empty<string>())
+                    .Where(c => c.IsNotNullOrWhiteSpace())
+                    .Concat(GetCandidates(watchFolder.Path, filePath))
+                    .Distinct(StringComparer.OrdinalIgnoreCase);
 
-                    if (series != null)
+                foreach (var candidate in candidates)
+                {
+                    var result = FindAndAdd(watchFolder, candidate, dryRun);
+
+                    if (result != null)
                     {
-                        return new WatchFolderSiteAddResult { Series = series, FoundBy = candidate };
+                        result.FoundBy = candidate;
+                        return result;
                     }
                 }
 
@@ -154,7 +164,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
                              .ToList();
         }
 
-        private Series FindAndAdd(WatchFolder watchFolder, string candidate)
+        private WatchFolderSiteAddResult FindAndAdd(WatchFolder watchFolder, string candidate, bool dryRun)
         {
             var cleanCandidate = candidate.CleanSeriesTitle();
 
@@ -189,7 +199,12 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
 
             if (existing != null)
             {
-                return existing;
+                return new WatchFolderSiteAddResult { Series = existing, IsNew = false };
+            }
+
+            if (dryRun)
+            {
+                return new WatchFolderSiteAddResult { Series = site, IsNew = true };
             }
 
             var rootFolderPath = GetRootFolderPath(watchFolder);
@@ -220,7 +235,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
                 _addedThisScan++;
                 _logger.Info("Auto import: added site '{0}' to {1} (found by '{2}')", added.Title, rootFolderPath, candidate);
 
-                return added;
+                return new WatchFolderSiteAddResult { Series = added, IsNew = true };
             }
             catch (ValidationException ex)
             {
