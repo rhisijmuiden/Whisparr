@@ -198,8 +198,20 @@ try {
             & sc.exe sdset $ServiceName $sddl | Out-Null
         }
 
-        Step 'Starting service'
-        Start-Service -Name $ServiceName
+        # The very first start can exceed the 30 s service start timeout (virus scan of the new files plus
+        # creating the database), so try again; each attempt gets further.
+        for ($attempt = 1; $attempt -le 4; $attempt++) {
+            Step "Starting service (attempt $attempt)"
+            try {
+                Start-Service -Name $ServiceName
+                break
+            } catch {
+                if ($attempt -eq 4) { throw }
+                Write-Host "  $($_.Exception.Message)"
+                Get-Process -Name 'Whisparr.Console' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                Start-Sleep -Seconds 3
+            }
+        }
     } elseif ($svc) {
         Step 'Removing Windows service (Whisparr will not run as a service)'
         Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue
