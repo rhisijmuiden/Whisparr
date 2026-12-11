@@ -28,6 +28,12 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
         public string AutoAddRootFolderPath { get; set; }
         public int AutoAddQualityProfileId { get; set; }
         public MonitorTypes AutoAddMonitor { get; set; } = MonitorTypes.Existing;
+
+        // Only show what would happen: nothing is moved, copied or added
+        public bool DryRun { get; set; }
+
+        // Matches below this score (0-100) wait in the review queue instead of being imported
+        public int MinimumConfidence { get; set; } = 80;
         public DateTime? LastScan { get; set; }
         public string LastScanError { get; set; }
         public string LastScanDetail { get; set; }

@@ -16,6 +16,15 @@ namespace NzbDrone.Core.MetadataSource.StashDb
     {
         bool IsConfigured { get; }
         List<StashDbScene> FindByOsHash(string osHash);
+
+        // StashDB or a ThePornDB key is set, so a video hash can be looked up
+        bool CanLookUpHashes { get; }
+
+        /// <summary>
+        /// Looks the video hash up in StashDB and in ThePornDB (its stash-box endpoint), whichever has a key.
+        /// A source that fails is skipped; only throws when every configured source failed.
+        /// </summary>
+        List<StashDbScene> FindByOsHashAnywhere(string osHash);
         List<StashDbScene> SearchScenes(string term, int limit = 10);
         void Test(string url, string apiKey);
     }
@@ -66,7 +75,80 @@ namespace NzbDrone.Core.MetadataSource.StashDb
             _logger = logger;
         }
 
+        public const string TpdbGraphQlUrl = "https://theporndb.net/graphql";
+
         public bool IsConfigured => _configService.StashDbApiKey.IsNotNullOrWhiteSpace();
+
+        public bool CanLookUpHashes => IsConfigured || _configService.TpdbApiKey.IsNotNullOrWhiteSpace();
+
+        public List<StashDbScene> FindByOsHashAnywhere(string osHash)
+        {
+            var scenes = new List<StashDbScene>();
+
+            if (osHash.IsNullOrWhiteSpace())
+            {
+                return scenes;
+            }
+
+            StashDbException lastError = null;
+            var tried = 0;
+            var failed = 0;
+
+            if (IsConfigured)
+            {
+                tried++;
+
+                try
+                {
+                    scenes.AddRange(FindByOsHash(osHash));
+                }
+                catch (StashDbException ex)
+                {
+                    lastError = ex;
+                    failed++;
+                }
+            }
+
+            if (!scenes.Any() && _configService.TpdbApiKey.IsNotNullOrWhiteSpace())
+            {
+                tried++;
+
+                try
+                {
+                    scenes.AddRange(_cache.Get("tpdb-hash", osHash, () => QueryFingerprint(TpdbGraphQlUrl, _configService.TpdbApiKey, osHash)));
+                }
+                catch (StashDbException ex)
+                {
+                    lastError = ex;
+                    failed++;
+                }
+            }
+
+            if (lastError != null && failed == tried)
+            {
+                throw lastError;
+            }
+
+            if (lastError != null)
+            {
+                _logger.Debug("Video hash lookup in one source failed: {0}", lastError.Message);
+            }
+
+            return scenes;
+        }
+
+        private List<StashDbScene> QueryFingerprint(string url, string apiKey, string osHash)
+        {
+            var variables = new
+            {
+                fp = new[] { new[] { new { hash = osHash, algorithm = "OSHASH" } } }
+            };
+
+            var data = Execute(url, apiKey, FingerprintQuery, variables);
+            var groups = data?["findScenesBySceneFingerprints"] as JArray;
+
+            return (groups?.FirstOrDefault() as JArray ?? new JArray()).OfType<JObject>().Select(Map).ToList();
+        }
 
         public List<StashDbScene> FindByOsHash(string osHash)
         {
@@ -75,20 +157,8 @@ namespace NzbDrone.Core.MetadataSource.StashDb
                 return new List<StashDbScene>();
             }
 
-            return _cache.Get("stashdb-hash", osHash, () =>
-            {
-                var variables = new
-                {
-                    fp = new[] { new[] { new { hash = osHash, algorithm = "OSHASH" } } }
-                };
-
-                var data = Execute(_configService.StashDbUrl, _configService.StashDbApiKey, FingerprintQuery, variables);
-
-                // One list of matches per fingerprint group, we send a single group.
-                var groups = data?["findScenesBySceneFingerprints"] as JArray;
-
-                return (groups?.FirstOrDefault() as JArray ?? new JArray()).OfType<JObject>().Select(Map).ToList();
-            });
+            // One list of matches per fingerprint group, we send a single group.
+            return _cache.Get("stashdb-hash", osHash, () => QueryFingerprint(_configService.StashDbUrl, _configService.StashDbApiKey, osHash));
         }
 
         public List<StashDbScene> SearchScenes(string term, int limit = 10)

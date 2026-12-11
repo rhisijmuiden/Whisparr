@@ -148,6 +148,7 @@ namespace NzbDrone.Core.Datastore
 
             Mapper.Entity<WatchFolder>("WatchFolders").RegisterModel();
             Mapper.Entity<WatchFolderItem>("WatchFolderItems").RegisterModel();
+            Mapper.Entity<WatchFolderRule>("WatchFolderRules").RegisterModel();
             Mapper.Entity<Tag>("Tags").RegisterModel();
             Mapper.Entity<ReleaseProfile>("ReleaseProfiles").RegisterModel();
 

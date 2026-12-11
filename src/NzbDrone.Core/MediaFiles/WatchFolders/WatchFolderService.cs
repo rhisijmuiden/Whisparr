@@ -52,6 +52,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
     {
         private readonly IWatchFolderRepository _repository;
         private readonly IWatchFolderItemRepository _itemRepository;
+        private readonly IWatchFolderRuleRepository _ruleRepository;
         private readonly IRootFolderService _rootFolderService;
         private readonly ISeriesService _seriesService;
         private readonly IAppFolderInfo _appFolderInfo;
@@ -59,6 +60,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
 
         public WatchFolderService(IWatchFolderRepository repository,
                                   IWatchFolderItemRepository itemRepository,
+                                  IWatchFolderRuleRepository ruleRepository,
                                   IRootFolderService rootFolderService,
                                   ISeriesService seriesService,
                                   IAppFolderInfo appFolderInfo,
@@ -66,6 +68,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
         {
             _repository = repository;
             _itemRepository = itemRepository;
+            _ruleRepository = ruleRepository;
             _rootFolderService = rootFolderService;
             _seriesService = seriesService;
             _appFolderInfo = appFolderInfo;
@@ -115,6 +118,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
         public void Delete(int id)
         {
             _itemRepository.DeleteByWatchFolder(id);
+            _ruleRepository.DeleteByWatchFolder(id);
             _repository.Delete(id);
         }
 

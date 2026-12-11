@@ -4,6 +4,8 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using NLog;
 using NzbDrone.Common.Extensions;
+using NzbDrone.Core.MediaFiles.VideoHash;
+using NzbDrone.Core.MetadataSource.StashDb;
 using NzbDrone.Core.Parser;
 using NzbDrone.Core.Tv;
 
@@ -14,11 +16,15 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
         public Series Series { get; set; }
         public string MatchedBy { get; set; }
         public List<string> Tried { get; set; } = new List<string>();
+
+        // Site names the video hash pointed at that are not in the library (for adding them)
+        public List<string> SuggestedSites { get; set; } = new List<string>();
     }
 
     public interface IWatchFolderSeriesResolver
     {
         WatchFolderMatch Resolve(string watchFolderPath, string filePath);
+        WatchFolderMatch Resolve(WatchFolder watchFolder, string filePath);
     }
 
     /// <summary>
@@ -44,19 +50,49 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
         private readonly ISeriesService _seriesService;
         private readonly IEpisodeService _episodeService;
         private readonly IFindScenesByTitle _sceneTitleLookup;
+        private readonly IWatchFolderRuleRepository _ruleRepository;
+        private readonly IStashDbProxy _stashDbProxy;
+        private readonly IVideoHashService _videoHashService;
         private readonly Logger _logger;
 
         public WatchFolderSeriesResolver(IParsingService parsingService,
                                          ISeriesService seriesService,
                                          IEpisodeService episodeService,
                                          IFindScenesByTitle sceneTitleLookup,
+                                         IWatchFolderRuleRepository ruleRepository,
+                                         IStashDbProxy stashDbProxy,
+                                         IVideoHashService videoHashService,
                                          Logger logger)
         {
             _parsingService = parsingService;
             _seriesService = seriesService;
             _episodeService = episodeService;
             _sceneTitleLookup = sceneTitleLookup;
+            _ruleRepository = ruleRepository;
+            _stashDbProxy = stashDbProxy;
+            _videoHashService = videoHashService;
             _logger = logger;
+        }
+
+        public WatchFolderMatch Resolve(WatchFolder watchFolder, string filePath)
+        {
+            // 0. A folder you already told us about in the review queue
+            var rule = FindRule(watchFolder.Id, filePath);
+
+            if (rule != null)
+            {
+                var ruleSeries = _seriesService.GetSeries(rule.SeriesId);
+
+                if (ruleSeries != null)
+                {
+                    var learned = new WatchFolderMatch();
+                    learned.Tried.Add("Learned");
+
+                    return Found(learned, ruleSeries, "Learned");
+                }
+            }
+
+            return Resolve(watchFolder.Path, filePath);
         }
 
         public WatchFolderMatch Resolve(string watchFolderPath, string filePath)
@@ -93,7 +129,19 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
                 }
             }
 
-            // 3. Scene title in the file name or in the folder it is in, across all sites and years
+            // 3. Video hash: identifies the file whatever it is called
+            if (_stashDbProxy.CanLookUpHashes)
+            {
+                result.Tried.Add("Hash");
+                series = FindSeriesByHash(filePath, result);
+
+                if (series != null)
+                {
+                    return Found(result, series, "Hash");
+                }
+            }
+
+            // 4. Scene title in the file name or in the folder it is in, across all sites and years
             result.Tried.Add("SceneTitle");
             var scene = _sceneTitleLookup.FindScene(new[] { fileName }.Concat(folders.Take(1)).ToArray());
 
@@ -107,7 +155,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
                 }
             }
 
-            // 4. A folder named after the site, nearest folder first
+            // 5. A folder named after the site, nearest folder first
             foreach (var folder in folders)
             {
                 result.Tried.Add($"Folder:{folder}");
@@ -119,7 +167,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
                 }
             }
 
-            // 5. Performers named in the file or folder name, across all sites
+            // 6. Performers named in the file or folder name, across all sites
             result.Tried.Add("Performers");
             var airDate = Parser.Parser.ParseTitle(fileName)?.AirDate;
             scene = _sceneTitleLookup.FindSceneByPerformers(airDate, new[] { fileName }.Concat(folders.Take(1)).ToArray());
@@ -135,6 +183,57 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             }
 
             return result;
+        }
+
+        private WatchFolderRule FindRule(int watchFolderId, string filePath)
+        {
+            if (watchFolderId == 0)
+            {
+                return null;
+            }
+
+            // Deepest folder rule that contains the file wins
+            return _ruleRepository.GetByWatchFolder(watchFolderId)
+                                  .Where(r => r.FolderPath.IsNotNullOrWhiteSpace() && r.FolderPath.IsParentPath(filePath))
+                                  .OrderByDescending(r => r.FolderPath.Length)
+                                  .FirstOrDefault();
+        }
+
+        private Series FindSeriesByHash(string filePath, WatchFolderMatch result)
+        {
+            try
+            {
+                var hash = _videoHashService.TryComputeHash(filePath);
+
+                if (hash.IsNullOrWhiteSpace())
+                {
+                    return null;
+                }
+
+                foreach (var scene in _stashDbProxy.FindByOsHashAnywhere(hash))
+                {
+                    foreach (var studio in new[] { scene.Studio, scene.ParentStudio }.Where(n => n.IsNotNullOrWhiteSpace()))
+                    {
+                        var series = _seriesService.FindByTitle(studio);
+
+                        if (series != null)
+                        {
+                            return series;
+                        }
+                    }
+
+                    if (scene.Studio.IsNotNullOrWhiteSpace() && !result.SuggestedSites.Contains(scene.Studio))
+                    {
+                        result.SuggestedSites.Add(scene.Studio);
+                    }
+                }
+            }
+            catch (StashDbException ex)
+            {
+                _logger.Debug("Video hash lookup for '{0}' failed: {1}", filePath, ex.Message);
+            }
+
+            return null;
         }
 
         public static string CleanCollectionName(string folderName)

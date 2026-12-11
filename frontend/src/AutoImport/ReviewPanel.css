@@ -1,0 +1,128 @@
+.panel {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--borderColor);
+  border-left: 3px solid var(--themeLightColor, #7b3fa0);
+  border-radius: 12px;
+  background-color: var(--rowHoverBackgroundColor, rgba(127, 127, 127, 0.06));
+}
+
+.title {
+  margin-bottom: 8px;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.candidates {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.candidate {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--borderColor);
+  border-radius: 10px;
+  background-color: var(--cardBackgroundColor);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.candidate:hover {
+  box-shadow: 0 4px 12px var(--cardShadowColor);
+}
+
+.selected {
+  border-color: var(--themeLightColor, #7b3fa0);
+  box-shadow: 0 0 0 2px rgba(123, 63, 160, 0.25);
+}
+
+.radio {
+  margin-top: 3px;
+}
+
+.candidateText {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.candidateTitle {
+  font-weight: 600;
+}
+
+.candidateMeta {
+  margin-top: 2px;
+  color: var(--helpTextColor);
+  font-size: 12px;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.remember {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.confidence {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: 11px;
+}
+
+.high {
+  background-color: rgba(39, 194, 76, 0.16);
+  color: var(--successColor);
+}
+
+.medium {
+  background-color: rgba(255, 165, 0, 0.16);
+  color: var(--warningColor);
+}
+
+.low {
+  background-color: rgba(240, 80, 80, 0.16);
+  color: var(--dangerColor);
+}
+
+.rules {
+  overflow: hidden;
+  border-radius: 14px;
+  background-color: var(--cardBackgroundColor);
+  box-shadow: 0 2px 8px var(--cardShadowColor);
+}
+
+.rule {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+}
+
+.rule + .rule {
+  border-top: 1px solid var(--borderColor);
+}
+
+.rulePath {
+  flex: 1 1 auto;
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

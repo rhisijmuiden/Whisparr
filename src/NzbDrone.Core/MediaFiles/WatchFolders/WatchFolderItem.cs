@@ -16,7 +16,13 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
         Rejected = 3,
 
         // Disk errors: no permission, file vanished, disk full
-        Failed = 4
+        Failed = 4,
+
+        // A scene was found, but not sure enough to import without a click (or several scenes fit)
+        NeedsReview = 5,
+
+        // Dry run: what would happen, nothing was done
+        Preview = 6
     }
 
     /// <summary>
@@ -36,5 +42,14 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
         public int Attempts { get; set; }
         public DateTime FirstSeen { get; set; }
         public DateTime LastAttempt { get; set; }
+
+        // 0-100, how sure the match is
+        public int? Confidence { get; set; }
+
+        // The scene it was (or would be) imported as
+        public int? EpisodeId { get; set; }
+
+        // Comma separated scene ids to choose from in the review queue
+        public string CandidateEpisodeIds { get; set; }
     }
 }

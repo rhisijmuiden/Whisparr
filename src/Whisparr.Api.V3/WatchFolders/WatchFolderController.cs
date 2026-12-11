@@ -20,10 +20,12 @@ namespace Whisparr.Api.V3.WatchFolders
         private readonly IWatchFolderService _watchFolderService;
         private readonly IWatchFolderItemRepository _itemRepository;
         private readonly ISeriesService _seriesService;
+        private readonly IWatchFolderReviewService _reviewService;
 
         public WatchFolderController(IWatchFolderService watchFolderService,
                                      IWatchFolderItemRepository itemRepository,
                                      ISeriesService seriesService,
+                                     IWatchFolderReviewService reviewService,
                                      ILocalizationService localizationService,
                                      PathExistsValidator pathExistsValidator,
                                      MappedNetworkDriveValidator mappedNetworkDriveValidator)
@@ -31,6 +33,7 @@ namespace Whisparr.Api.V3.WatchFolders
             _watchFolderService = watchFolderService;
             _itemRepository = itemRepository;
             _seriesService = seriesService;
+            _reviewService = reviewService;
 
             SharedValidator.RuleFor(c => c.Path)
                 .Cascade(CascadeMode.Stop)
@@ -43,6 +46,7 @@ namespace Whisparr.Api.V3.WatchFolders
 
             SharedValidator.RuleFor(c => c.ImportMode).IsInEnum();
             SharedValidator.RuleFor(c => c.AutoAddMonitor).IsInEnum();
+            SharedValidator.RuleFor(c => c.MinimumConfidence).InclusiveBetween(0, 100);
         }
 
         private static string DescribeConflict(ILocalizationService localizationService, WatchFolderPathConflict conflict)
@@ -100,7 +104,9 @@ namespace Whisparr.Api.V3.WatchFolders
                 AutoAddSites = resource.AutoAddSites,
                 AutoAddRootFolderPath = resource.AutoAddRootFolderPath,
                 AutoAddQualityProfileId = resource.AutoAddQualityProfileId,
-                AutoAddMonitor = resource.AutoAddMonitor
+                AutoAddMonitor = resource.AutoAddMonitor,
+                DryRun = resource.DryRun,
+                MinimumConfidence = resource.MinimumConfidence
             });
 
             return Created(model.Id);
@@ -119,6 +125,8 @@ namespace Whisparr.Api.V3.WatchFolders
             model.AutoAddRootFolderPath = resource.AutoAddRootFolderPath;
             model.AutoAddQualityProfileId = resource.AutoAddQualityProfileId;
             model.AutoAddMonitor = resource.AutoAddMonitor;
+            model.DryRun = resource.DryRun;
+            model.MinimumConfidence = resource.MinimumConfidence;
             _watchFolderService.Update(model);
 
             return Accepted(model.Id);
@@ -164,7 +172,10 @@ namespace Whisparr.Api.V3.WatchFolders
                                       SeriesTitleSlug = i.SeriesId.HasValue ? series.GetValueOrDefault(i.SeriesId.Value)?.TitleSlug : null,
                                       Attempts = i.Attempts,
                                       FirstSeen = i.FirstSeen,
-                                      LastAttempt = i.LastAttempt
+                                      LastAttempt = i.LastAttempt,
+                                      Confidence = i.Confidence,
+                                      EpisodeId = i.EpisodeId,
+                                      CandidateCount = WatchFolderReviewService.ParseIds(i.CandidateEpisodeIds).Count
                                   })
                                   .ToList();
         }
@@ -174,6 +185,67 @@ namespace Whisparr.Api.V3.WatchFolders
         public void ForgetItem(int id)
         {
             _itemRepository.Delete(id);
+        }
+
+        [HttpGet("items/{id:int}/candidates")]
+        [Produces("application/json")]
+        public List<WatchFolderCandidateResource> GetCandidates(int id)
+        {
+            var episodes = _reviewService.GetCandidates(id);
+            var series = episodes.Any()
+                ? _seriesService.GetSeries(episodes.Select(e => e.SeriesId).Distinct()).ToDictionary(s => s.Id)
+                : new Dictionary<int, NzbDrone.Core.Tv.Series>();
+
+            return episodes.Select(e => new WatchFolderCandidateResource
+                           {
+                               EpisodeId = e.Id,
+                               SeriesId = e.SeriesId,
+                               SeriesTitle = series.GetValueOrDefault(e.SeriesId)?.Title,
+                               Title = e.Title,
+                               AirDate = e.AirDate,
+                               Performers = e.Actors?.Select(a => a.Name).Where(n => n.IsNotNullOrWhiteSpace()).ToList() ?? new List<string>(),
+                               HasFile = e.EpisodeFileId > 0
+                           })
+                           .ToList();
+        }
+
+        // Import a file from the review queue as the chosen scene
+        [HttpPost("items/{id:int}/approve")]
+        [Consumes("application/json")]
+        public ActionResult ApproveItem(int id, [FromBody] WatchFolderApproveResource resource)
+        {
+            var item = _reviewService.Approve(id, resource?.EpisodeId, resource?.Remember ?? true);
+
+            return Ok(new { item.Id, item.Status, item.Reason, item.Message });
+        }
+
+        [HttpGet("rules")]
+        [Produces("application/json")]
+        public List<WatchFolderRuleResource> GetRules()
+        {
+            var rules = _reviewService.GetRules();
+            var series = rules.Any()
+                ? _seriesService.GetSeries(rules.Select(r => r.SeriesId).Distinct()).ToDictionary(s => s.Id)
+                : new Dictionary<int, NzbDrone.Core.Tv.Series>();
+
+            return rules.Select(r => new WatchFolderRuleResource
+                        {
+                            Id = r.Id,
+                            WatchFolderId = r.WatchFolderId,
+                            FolderPath = r.FolderPath,
+                            SeriesId = r.SeriesId,
+                            SeriesTitle = series.GetValueOrDefault(r.SeriesId)?.Title,
+                            SeriesTitleSlug = series.GetValueOrDefault(r.SeriesId)?.TitleSlug,
+                            Created = r.Created
+                        })
+                        .OrderBy(r => r.FolderPath)
+                        .ToList();
+        }
+
+        [HttpDelete("rules/{id:int}")]
+        public void DeleteRule(int id)
+        {
+            _reviewService.DeleteRule(id);
         }
 
         private Dictionary<int, Dictionary<WatchFolderItemStatus, int>> CountItems()
@@ -199,6 +271,8 @@ namespace Whisparr.Api.V3.WatchFolders
                 AutoAddRootFolderPath = model.AutoAddRootFolderPath,
                 AutoAddQualityProfileId = model.AutoAddQualityProfileId,
                 AutoAddMonitor = model.AutoAddMonitor,
+                DryRun = model.DryRun,
+                MinimumConfidence = model.MinimumConfidence,
                 LastScan = model.LastScan,
                 LastScanError = model.LastScanError,
                 LastScanDetail = model.LastScanDetail,
@@ -210,7 +284,9 @@ namespace Whisparr.Api.V3.WatchFolders
                 Waiting = folderCounts.GetValueOrDefault(WatchFolderItemStatus.Waiting),
                 NoMatch = folderCounts.GetValueOrDefault(WatchFolderItemStatus.NoMatch),
                 Rejected = folderCounts.GetValueOrDefault(WatchFolderItemStatus.Rejected),
-                Failed = folderCounts.GetValueOrDefault(WatchFolderItemStatus.Failed)
+                Failed = folderCounts.GetValueOrDefault(WatchFolderItemStatus.Failed),
+                NeedsReview = folderCounts.GetValueOrDefault(WatchFolderItemStatus.NeedsReview),
+                Preview = folderCounts.GetValueOrDefault(WatchFolderItemStatus.Preview)
             };
         }
 
@@ -235,6 +311,8 @@ namespace Whisparr.Api.V3.WatchFolders
         public string AutoAddRootFolderPath { get; set; }
         public int AutoAddQualityProfileId { get; set; }
         public MonitorTypes AutoAddMonitor { get; set; } = MonitorTypes.Existing;
+        public bool DryRun { get; set; }
+        public int MinimumConfidence { get; set; } = 80;
         public DateTime? LastScan { get; set; }
         public string LastScanError { get; set; }
         public string LastScanDetail { get; set; }
@@ -247,6 +325,8 @@ namespace Whisparr.Api.V3.WatchFolders
         public int NoMatch { get; set; }
         public int Rejected { get; set; }
         public int Failed { get; set; }
+        public int NeedsReview { get; set; }
+        public int Preview { get; set; }
     }
 
     public class WatchFolderItemResource : RestResource
@@ -266,5 +346,36 @@ namespace Whisparr.Api.V3.WatchFolders
         public int Attempts { get; set; }
         public DateTime FirstSeen { get; set; }
         public DateTime LastAttempt { get; set; }
+        public int? Confidence { get; set; }
+        public int? EpisodeId { get; set; }
+        public int CandidateCount { get; set; }
+    }
+
+    public class WatchFolderCandidateResource
+    {
+        public int EpisodeId { get; set; }
+        public int SeriesId { get; set; }
+        public string SeriesTitle { get; set; }
+        public string Title { get; set; }
+        public string AirDate { get; set; }
+        public List<string> Performers { get; set; }
+        public bool HasFile { get; set; }
+    }
+
+    public class WatchFolderApproveResource
+    {
+        public int? EpisodeId { get; set; }
+        public bool Remember { get; set; } = true;
+    }
+
+    public class WatchFolderRuleResource
+    {
+        public int Id { get; set; }
+        public int WatchFolderId { get; set; }
+        public string FolderPath { get; set; }
+        public int SeriesId { get; set; }
+        public string SeriesTitle { get; set; }
+        public string SeriesTitleSlug { get; set; }
+        public DateTime Created { get; set; }
     }
 }

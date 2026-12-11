@@ -112,6 +112,7 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Aggregation.Aggregators
                 var episodes = TryMatchByExternalId(localEpisode);
                 if (episodes != null && episodes.Any())
                 {
+                    localEpisode.EpisodeMatchedBy = "ExternalId";
                     return episodes;
                 }
 
@@ -124,6 +125,8 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Aggregation.Aggregators
             {
                 return TryMatchByTitle(localEpisode, bestEpisodeInfoForEpisodes.AirDate);
             }
+
+            localEpisode.EpisodeMatchedBy = "Parsed";
 
             return parsedEpisodes;
         }
@@ -154,6 +157,7 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Aggregation.Aggregators
             if (episode != null)
             {
                 _logger.Debug("Matched '{0}' to scene '{1}' ({2}) by date and performers", localEpisode.Path, episode.Title, episode.AirDate);
+                localEpisode.EpisodeMatchedBy = "DatePerformers";
             }
             else
             {
@@ -163,6 +167,7 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Aggregation.Aggregators
                 if (episode != null)
                 {
                     _logger.Debug("Matched '{0}' to scene '{1}' ({2}) by title", localEpisode.Path, episode.Title, episode.AirDate);
+                    localEpisode.EpisodeMatchedBy = "Title";
                 }
                 else
                 {
@@ -176,6 +181,7 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Aggregation.Aggregators
                         if (episode != null)
                         {
                             _logger.Debug("Matched '{0}' to scene '{1}' ({2}) by performers", localEpisode.Path, episode.Title, episode.AirDate);
+                            localEpisode.EpisodeMatchedBy = "Performers";
                         }
                     }
 
@@ -210,7 +216,7 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Aggregation.Aggregators
 
         private Episode TryMatchByStashDb(LocalEpisode localEpisode, List<Episode> episodes)
         {
-            if (!_stashDbProxy.IsConfigured || !MediaFileExtensions.Extensions.Contains(Path.GetExtension(localEpisode.Path)))
+            if (!_stashDbProxy.CanLookUpHashes || !MediaFileExtensions.Extensions.Contains(Path.GetExtension(localEpisode.Path)))
             {
                 return null;
             }
@@ -218,7 +224,8 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Aggregation.Aggregators
             try
             {
                 // The video fingerprint identifies the file whatever it is called, then StashDB's title and date pick the scene.
-                var scenes = _stashDbProxy.FindByOsHash(_videoHashService.GetHash(localEpisode));
+                var scenes = _stashDbProxy.FindByOsHashAnywhere(_videoHashService.GetHash(localEpisode));
+                var byHash = scenes.Any();
 
                 if (!scenes.Any())
                 {
@@ -233,6 +240,7 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Aggregation.Aggregators
                     if (episode != null)
                     {
                         _logger.Debug("Matched '{0}' to scene '{1}' ({2}) through StashDB scene {3}", localEpisode.Path, episode.Title, episode.AirDate, scene.Id);
+                        localEpisode.EpisodeMatchedBy = byHash ? "Hash" : "StashDbSearch";
                         return episode;
                     }
                 }

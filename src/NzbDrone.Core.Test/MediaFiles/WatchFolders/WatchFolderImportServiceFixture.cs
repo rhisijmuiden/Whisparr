@@ -10,6 +10,7 @@ using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.EpisodeImport;
 using NzbDrone.Core.MediaFiles.WatchFolders;
 using NzbDrone.Core.Parser.Model;
+using NzbDrone.Core.Qualities;
 using NzbDrone.Core.Test.Framework;
 using NzbDrone.Core.Tv;
 using NzbDrone.Test.Common;
@@ -65,40 +66,81 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
             return path;
         }
 
-        private void GivenMatch()
+        private void GivenMatch(string matchedBy = "FileName")
         {
             Mocker.GetMock<IWatchFolderSeriesResolver>()
-                  .Setup(s => s.Resolve(It.IsAny<string>(), It.IsAny<string>()))
-                  .Returns(new WatchFolderMatch { Series = _series, MatchedBy = "FileName" });
+                  .Setup(s => s.Resolve(It.IsAny<WatchFolder>(), It.IsAny<string>()))
+                  .Returns(() => new WatchFolderMatch { Series = _series, MatchedBy = matchedBy });
         }
 
-        private void GivenImportResult(bool imported)
+        private void GivenNoMatch(params string[] tried)
         {
-            var decision = imported
-                ? new ImportDecision(new LocalEpisode { Episodes = new List<Episode> { new Episode { Title = "Scene" } } })
-                : new ImportDecision(new LocalEpisode(), new ImportRejection(ImportRejectionReason.NotQualityUpgrade, "Not an upgrade"));
+            Mocker.GetMock<IWatchFolderSeriesResolver>()
+                  .Setup(s => s.Resolve(It.IsAny<WatchFolder>(), It.IsAny<string>()))
+                  .Returns(() => new WatchFolderMatch { Tried = tried.ToList() });
+        }
 
-            var result = imported ? new ImportResult(decision, new EpisodeFile()) : new ImportResult(decision, "Rejected");
+        private LocalEpisode GivenDecision(bool approved, string sceneMatchedBy = "Parsed", Action onImport = null, params ImportRejection[] rejections)
+        {
+            var localEpisode = new LocalEpisode
+            {
+                Episodes = new List<Episode> { new Episode { Id = 11, Title = "Scene" } },
+                EpisodeMatchedBy = sceneMatchedBy,
+                Size = 100
+            };
 
-            Mocker.GetMock<IDownloadedEpisodesImportService>()
-                  .Setup(s => s.ProcessPath(It.IsAny<string>(), It.IsAny<ImportMode>(), It.IsAny<Series>(), It.IsAny<DownloadClientItem>()))
-                  .Returns(new List<ImportResult> { result });
+            var decision = approved ? new ImportDecision(localEpisode) : new ImportDecision(localEpisode, rejections.Any() ? rejections : new[] { new ImportRejection(ImportRejectionReason.Unknown, "Something else") });
+
+            Mocker.GetMock<IMakeImportDecision>()
+                  .Setup(s => s.GetImportDecisions(It.IsAny<List<string>>(), It.IsAny<Series>(), null, null, true))
+                  .Returns(() => new List<ImportDecision> { decision });
+
+            Mocker.GetMock<IImportApprovedEpisodes>()
+                  .Setup(s => s.Import(It.IsAny<List<ImportDecision>>(), true, null, It.IsAny<ImportMode>()))
+                  .Callback(() => onImport?.Invoke())
+                  .Returns<List<ImportDecision>, bool, DownloadClientItem, ImportMode>((d, n, c, m) => d.Select(x => new ImportResult(x, new EpisodeFile())).ToList());
+
+            return localEpisode;
+        }
+
+        private void Scan(bool force = false)
+        {
+            // The first look only notes the size, the second one imports when the size did not change
+            Subject.Execute(new WatchFolderScanCommand { Force = force });
+            Subject.Execute(new WatchFolderScanCommand { Force = force });
+        }
+
+        private void VerifyImported(Times times)
+        {
+            Mocker.GetMock<IImportApprovedEpisodes>().Verify(s => s.Import(It.IsAny<List<ImportDecision>>(), It.IsAny<bool>(), It.IsAny<DownloadClientItem>(), It.IsAny<ImportMode>()), times);
+        }
+
+        [Test]
+        public void should_check_size_before_doing_anything_with_a_new_file()
+        {
+            GivenFile("Site/scene.mp4");
+            GivenMatch();
+            GivenDecision(true);
+
+            Subject.Execute(new WatchFolderScanCommand());
+
+            _items.Single().Status.Should().Be(WatchFolderItemStatus.Waiting);
+            _items.Single().Reason.Should().Be("WatchFolderReasonCheckingSize");
+            VerifyImported(Times.Never());
         }
 
         [Test]
         public void should_record_no_match_with_what_was_tried()
         {
             GivenFile("Collection/unknown.mp4");
-            Mocker.GetMock<IWatchFolderSeriesResolver>()
-                  .Setup(s => s.Resolve(It.IsAny<string>(), It.IsAny<string>()))
-                  .Returns(new WatchFolderMatch { Tried = new List<string> { "FileName", "Folder:Collection" } });
+            GivenNoMatch("FileName", "Folder:Collection");
 
-            Subject.Execute(new WatchFolderScanCommand());
+            Scan();
 
             _items.Should().ContainSingle();
             _items[0].Status.Should().Be(WatchFolderItemStatus.NoMatch);
             _items[0].Message.Should().Contain("Folder:Collection");
-            Mocker.GetMock<IDownloadedEpisodesImportService>().Verify(s => s.ProcessPath(It.IsAny<string>(), It.IsAny<ImportMode>(), It.IsAny<Series>(), It.IsAny<DownloadClientItem>()), Times.Never());
+            VerifyImported(Times.Never());
         }
 
         [Test]
@@ -106,21 +148,19 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
         {
             _watchFolder.AutoAddSites = true;
             GivenFile("NewSite/scene.mp4");
-            Mocker.GetMock<IWatchFolderSeriesResolver>()
-                  .Setup(s => s.Resolve(It.IsAny<string>(), It.IsAny<string>()))
-                  .Returns(new WatchFolderMatch());
+            GivenNoMatch();
             Mocker.GetMock<IWatchFolderSiteAdder>()
-                  .Setup(s => s.TryAddSite(_watchFolder, It.IsAny<string>()))
-                  .Returns(new WatchFolderSiteAddResult { Series = new Series { Id = 9, Title = "New Site" }, FoundBy = "NewSite" });
+                  .Setup(s => s.TryAddSite(_watchFolder, It.IsAny<string>(), It.IsAny<IEnumerable<string>>(), false))
+                  .Returns(new WatchFolderSiteAddResult { Series = new Series { Id = 9, Title = "New Site" }, FoundBy = "NewSite", IsNew = true });
 
-            Subject.Execute(new WatchFolderScanCommand());
+            Scan();
 
             _items.Should().ContainSingle();
             _items[0].Status.Should().Be(WatchFolderItemStatus.Waiting);
             _items[0].Reason.Should().Be("WatchFolderReasonSiteAdded");
             _items[0].SeriesId.Should().Be(9);
             _items[0].MatchedBy.Should().Be("AutoAdded:NewSite");
-            Mocker.GetMock<IDownloadedEpisodesImportService>().Verify(s => s.ProcessPath(It.IsAny<string>(), It.IsAny<ImportMode>(), It.IsAny<Series>(), It.IsAny<DownloadClientItem>()), Times.Never());
+            VerifyImported(Times.Never());
         }
 
         [Test]
@@ -128,14 +168,29 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
         {
             _watchFolder.AutoAddSites = false;
             GivenFile("NewSite/scene.mp4");
-            Mocker.GetMock<IWatchFolderSeriesResolver>()
-                  .Setup(s => s.Resolve(It.IsAny<string>(), It.IsAny<string>()))
-                  .Returns(new WatchFolderMatch());
+            GivenNoMatch();
 
-            Subject.Execute(new WatchFolderScanCommand());
+            Scan();
 
             _items[0].Status.Should().Be(WatchFolderItemStatus.NoMatch);
-            Mocker.GetMock<IWatchFolderSiteAdder>().Verify(s => s.TryAddSite(It.IsAny<WatchFolder>(), It.IsAny<string>()), Times.Never());
+            Mocker.GetMock<IWatchFolderSiteAdder>().Verify(s => s.TryAddSite(It.IsAny<WatchFolder>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>>(), It.IsAny<bool>()), Times.Never());
+        }
+
+        [Test]
+        public void should_only_preview_adding_a_site_in_dry_run()
+        {
+            _watchFolder.AutoAddSites = true;
+            _watchFolder.DryRun = true;
+            GivenFile("NewSite/scene.mp4");
+            GivenNoMatch();
+            Mocker.GetMock<IWatchFolderSiteAdder>()
+                  .Setup(s => s.TryAddSite(_watchFolder, It.IsAny<string>(), It.IsAny<IEnumerable<string>>(), true))
+                  .Returns(new WatchFolderSiteAddResult { Series = new Series { Id = 0, Title = "New Site" }, FoundBy = "NewSite", IsNew = true });
+
+            Scan();
+
+            _items[0].Status.Should().Be(WatchFolderItemStatus.Preview);
+            _items[0].Reason.Should().Be("WatchFolderReasonWouldAddSite");
         }
 
         [Test]
@@ -146,11 +201,11 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
             GivenFile("Site/scene.mp4");
             GivenMatch();
 
-            Subject.Execute(new WatchFolderScanCommand());
+            Scan();
 
             _items[0].Status.Should().Be(WatchFolderItemStatus.Waiting);
             _items[0].Reason.Should().Be("WatchFolderReasonSiteAdded");
-            Mocker.GetMock<IDownloadedEpisodesImportService>().Verify(s => s.ProcessPath(It.IsAny<string>(), It.IsAny<ImportMode>(), It.IsAny<Series>(), It.IsAny<DownloadClientItem>()), Times.Never());
+            VerifyImported(Times.Never());
         }
 
         [Test]
@@ -159,10 +214,10 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
             GivenFile("new.mp4", old: false);
             GivenMatch();
 
-            Subject.Execute(new WatchFolderScanCommand());
+            Scan();
 
             _items.Single().Status.Should().Be(WatchFolderItemStatus.Waiting);
-            Mocker.GetMock<IWatchFolderSeriesResolver>().Verify(s => s.Resolve(It.IsAny<string>(), It.IsAny<string>()), Times.Never());
+            Mocker.GetMock<IWatchFolderSeriesResolver>().Verify(s => s.Resolve(It.IsAny<WatchFolder>(), It.IsAny<string>()), Times.Never());
         }
 
         [Test]
@@ -171,7 +226,7 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
             GivenFile("readme.nfo");
             GivenFile("cover.jpg");
 
-            Subject.Execute(new WatchFolderScanCommand());
+            Scan();
 
             _items.Should().BeEmpty();
         }
@@ -182,14 +237,15 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
             _watchFolder.ImportMode = WatchFolderImportMode.Copy;
             GivenFile("Site/scene.mp4");
             GivenMatch();
-            GivenImportResult(true);
+            GivenDecision(true);
 
-            Subject.Execute(new WatchFolderScanCommand());
+            Scan();
             Subject.Execute(new WatchFolderScanCommand { Force = true });
 
             _items.Single().Status.Should().Be(WatchFolderItemStatus.Imported);
             _items.Single().Message.Should().Be("Site - Scene");
-            Mocker.GetMock<IDownloadedEpisodesImportService>().Verify(s => s.ProcessPath(It.IsAny<string>(), ImportMode.Copy, _series, null), Times.Once());
+            _items.Single().Confidence.Should().Be(95);
+            Mocker.GetMock<IImportApprovedEpisodes>().Verify(s => s.Import(It.IsAny<List<ImportDecision>>(), true, null, ImportMode.Copy), Times.Once());
         }
 
         [Test]
@@ -197,18 +253,109 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
         {
             GivenFile("Site/scene.mp4");
             GivenMatch();
-            GivenImportResult(false);
+            GivenDecision(false, rejections: new ImportRejection(ImportRejectionReason.Unknown, "Not an upgrade"));
 
-            Subject.Execute(new WatchFolderScanCommand());
+            Scan();
             Subject.Execute(new WatchFolderScanCommand());
 
             _items.Single().Status.Should().Be(WatchFolderItemStatus.Rejected);
             _items.Single().Message.Should().Contain("Not an upgrade");
-            Mocker.GetMock<IDownloadedEpisodesImportService>().Verify(s => s.ProcessPath(It.IsAny<string>(), ImportMode.Move, _series, null), Times.Once());
+            Mocker.GetMock<IMakeImportDecision>().Verify(s => s.GetImportDecisions(It.IsAny<List<string>>(), _series, null, null, true), Times.Once());
 
             Subject.Execute(new WatchFolderScanCommand { Force = true });
 
-            Mocker.GetMock<IDownloadedEpisodesImportService>().Verify(s => s.ProcessPath(It.IsAny<string>(), ImportMode.Move, _series, null), Times.Exactly(2));
+            Mocker.GetMock<IMakeImportDecision>().Verify(s => s.GetImportDecisions(It.IsAny<List<string>>(), _series, null, null, true), Times.Exactly(2));
+            VerifyImported(Times.Never());
+        }
+
+        [Test]
+        public void should_put_unsure_match_in_review_queue()
+        {
+            _watchFolder.MinimumConfidence = 80;
+            GivenFile("Site/scene.mp4");
+            GivenMatch();
+            GivenDecision(true, "StashDbSearch");
+
+            Scan();
+
+            _items.Single().Status.Should().Be(WatchFolderItemStatus.NeedsReview);
+            _items.Single().Reason.Should().Be("WatchFolderReasonLowConfidence");
+            _items.Single().EpisodeId.Should().Be(11);
+            _items.Single().Confidence.Should().Be(70);
+            VerifyImported(Times.Never());
+        }
+
+        [Test]
+        public void should_let_user_pick_when_several_scenes_fit()
+        {
+            GivenFile("Site/scene.mp4");
+            GivenMatch();
+            var localEpisode = GivenDecision(false, rejections: new ImportRejection(ImportRejectionReason.Unknown, "Unknown scene"));
+            localEpisode.Episodes = new List<Episode>();
+            localEpisode.CandidateEpisodes = new List<Episode> { new Episode { Id = 21 }, new Episode { Id = 22 } };
+
+            Scan();
+
+            _items.Single().Status.Should().Be(WatchFolderItemStatus.NeedsReview);
+            _items.Single().Reason.Should().Be("WatchFolderReasonPickScene");
+            _items.Single().CandidateEpisodeIds.Should().Be("21,22");
+        }
+
+        [Test]
+        public void should_only_preview_imports_in_dry_run()
+        {
+            _watchFolder.DryRun = true;
+            GivenFile("Site/scene.mp4");
+            GivenMatch();
+            GivenDecision(true);
+
+            Scan();
+
+            _items.Single().Status.Should().Be(WatchFolderItemStatus.Preview);
+            _items.Single().Reason.Should().Be("WatchFolderReasonWouldImport");
+            VerifyImported(Times.Never());
+
+            // Dry run off: the next scan does it for real
+            _watchFolder.DryRun = false;
+            Subject.Execute(new WatchFolderScanCommand());
+
+            _items.Single().Status.Should().Be(WatchFolderItemStatus.Imported);
+            VerifyImported(Times.Once());
+        }
+
+        [Test]
+        public void should_replace_existing_file_when_new_one_is_bigger()
+        {
+            GivenFile("Site/scene.mp4");
+            GivenMatch();
+            var localEpisode = GivenDecision(false, rejections: new ImportRejection(ImportRejectionReason.NotQualityUpgrade, "Not an upgrade"));
+            localEpisode.Size = 2000;
+            localEpisode.Quality = new QualityModel(Quality.WEBDL1080p);
+            localEpisode.Episodes[0].EpisodeFileId = 3;
+            localEpisode.Episodes[0].EpisodeFile = new EpisodeFile { Id = 3, Size = 1000, Quality = new QualityModel(Quality.WEBDL1080p) };
+
+            Scan();
+
+            _items.Single().Status.Should().Be(WatchFolderItemStatus.Imported);
+            _items.Single().Reason.Should().Be("WatchFolderReasonReplaced");
+            VerifyImported(Times.Once());
+        }
+
+        [Test]
+        public void should_not_replace_existing_file_with_lower_resolution()
+        {
+            GivenFile("Site/scene.mp4");
+            GivenMatch();
+            var localEpisode = GivenDecision(false, rejections: new ImportRejection(ImportRejectionReason.NotQualityUpgrade, "Not an upgrade"));
+            localEpisode.Size = 5000;
+            localEpisode.Quality = new QualityModel(Quality.WEBDL720p);
+            localEpisode.Episodes[0].EpisodeFileId = 3;
+            localEpisode.Episodes[0].EpisodeFile = new EpisodeFile { Id = 3, Size = 1000, Quality = new QualityModel(Quality.WEBDL1080p) };
+
+            Scan();
+
+            _items.Single().Status.Should().Be(WatchFolderItemStatus.Rejected);
+            VerifyImported(Times.Never());
         }
 
         [Test]
@@ -217,18 +364,13 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
             var file = GivenFile("Site 2015/scene.mp4");
             GivenFile("Site 2015/scene.nfo");
             GivenMatch();
-            GivenImportResult(true);
-
-            Mocker.GetMock<IDownloadedEpisodesImportService>()
-                  .Setup(s => s.ProcessPath(It.IsAny<string>(), It.IsAny<ImportMode>(), It.IsAny<Series>(), It.IsAny<DownloadClientItem>()))
-                  .Callback(() => File.Delete(file))
-                  .Returns(new List<ImportResult> { new ImportResult(new ImportDecision(new LocalEpisode()), new EpisodeFile()) });
+            GivenDecision(true, onImport: () => File.Delete(file));
 
             Mocker.GetMock<NzbDrone.Common.Disk.IDiskProvider>()
                   .Setup(s => s.DeleteFolder(It.IsAny<string>(), true))
                   .Callback<string, bool>((p, r) => Directory.Delete(p, r));
 
-            Subject.Execute(new WatchFolderScanCommand());
+            Scan();
 
             Directory.Exists(Path.Combine(_root, "Site 2015")).Should().BeFalse();
             Directory.Exists(_root).Should().BeTrue();
@@ -239,14 +381,10 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
         {
             var file = GivenFile("Site 2015/scene.mp4");
             GivenFile("Site 2015/photos.zip");
-
             GivenMatch();
-            Mocker.GetMock<IDownloadedEpisodesImportService>()
-                  .Setup(s => s.ProcessPath(It.IsAny<string>(), It.IsAny<ImportMode>(), It.IsAny<Series>(), It.IsAny<DownloadClientItem>()))
-                  .Callback(() => File.Delete(file))
-                  .Returns(new List<ImportResult> { new ImportResult(new ImportDecision(new LocalEpisode()), new EpisodeFile()) });
+            GivenDecision(true, onImport: () => File.Delete(file));
 
-            Subject.Execute(new WatchFolderScanCommand());
+            Scan();
 
             Mocker.GetMock<NzbDrone.Common.Disk.IDiskProvider>().Verify(s => s.DeleteFolder(It.IsAny<string>(), It.IsAny<bool>()), Times.Never());
         }

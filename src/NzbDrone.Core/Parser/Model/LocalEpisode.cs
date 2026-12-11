@@ -53,6 +53,9 @@ namespace NzbDrone.Core.Parser.Model
         /// </summary>
         public List<Episode> CandidateEpisodes { get; set; } = new List<Episode>();
 
+        // How the scene was found: Parsed, ExternalId, DatePerformers, Title, Hash, Performers, ...
+        public string EpisodeMatchedBy { get; set; }
+
         public int SeasonNumber
         {
             get
