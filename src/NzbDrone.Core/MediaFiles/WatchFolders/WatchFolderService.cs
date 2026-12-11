@@ -23,6 +23,11 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
         /// </summary>
         string GetPathConflict(string path, int ignoreId = 0);
 
+        /// <summary>
+        /// Same check as GetPathConflict, but also names the root folder, site or watch folder that is in the way.
+        /// </summary>
+        WatchFolderPathConflict FindPathConflict(string path, int ignoreId = 0);
+
         WatchFolderHealth CheckAccess(WatchFolder watchFolder);
     }
 
@@ -34,6 +39,13 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
 
         // Null when the folder can be scanned and imported as configured
         public string Problem { get; set; }
+    }
+
+    public class WatchFolderPathConflict
+    {
+        public string Reason { get; set; }
+        public string ConflictPath { get; set; }
+        public string SiteTitle { get; set; }
     }
 
     public class WatchFolderService : IWatchFolderService
@@ -108,49 +120,77 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
 
         public string GetPathConflict(string path, int ignoreId = 0)
         {
+            return FindPathConflict(path, ignoreId)?.Reason;
+        }
+
+        public WatchFolderPathConflict FindPathConflict(string path, int ignoreId = 0)
+        {
             if (path.IsNullOrWhiteSpace() || !path.IsPathValid(PathValidationType.CurrentOs))
             {
-                return "WatchFolderInvalidPath";
+                return new WatchFolderPathConflict { Reason = "WatchFolderInvalidPath" };
             }
 
             path = path.GetCleanPath();
 
             if (_diskProvider.GetPathRoot(path).PathEquals(path))
             {
-                return "WatchFolderIsDriveRoot";
+                return new WatchFolderPathConflict { Reason = "WatchFolderIsDriveRoot", ConflictPath = path };
             }
 
             // Importing from (or above) the library would move the library onto itself
             foreach (var rootFolder in _rootFolderService.All().Select(r => r.Path))
             {
-                if (rootFolder.PathEquals(path) || rootFolder.IsParentPath(path) || path.IsParentPath(rootFolder))
+                if (Overlaps(rootFolder, path))
                 {
-                    return "WatchFolderOverlapsRootFolder";
+                    return new WatchFolderPathConflict { Reason = "WatchFolderOverlapsRootFolder", ConflictPath = rootFolder };
                 }
             }
 
-            foreach (var seriesPath in _seriesService.GetAllSeriesPaths().Values)
+            foreach (var (seriesId, seriesPath) in _seriesService.GetAllSeriesPaths())
             {
-                if (seriesPath.PathEquals(path) || seriesPath.IsParentPath(path) || path.IsParentPath(seriesPath))
+                if (Overlaps(seriesPath, path))
                 {
-                    return "WatchFolderOverlapsRootFolder";
+                    return new WatchFolderPathConflict
+                    {
+                        Reason = "WatchFolderOverlapsRootFolder",
+                        ConflictPath = seriesPath,
+                        SiteTitle = GetSeriesTitle(seriesId)
+                    };
                 }
             }
 
             var appData = _appFolderInfo.AppDataFolder;
 
-            if (appData.PathEquals(path) || appData.IsParentPath(path) || path.IsParentPath(appData))
+            if (Overlaps(appData, path))
             {
-                return "WatchFolderOverlapsAppData";
+                return new WatchFolderPathConflict { Reason = "WatchFolderOverlapsAppData", ConflictPath = appData };
             }
 
-            if (_repository.All().Any(w => w.Id != ignoreId &&
-                                           (w.Path.PathEquals(path) || w.Path.IsParentPath(path) || path.IsParentPath(w.Path))))
+            var otherWatchFolder = _repository.All().FirstOrDefault(w => w.Id != ignoreId && Overlaps(w.Path, path));
+
+            if (otherWatchFolder != null)
             {
-                return "WatchFolderOverlapsWatchFolder";
+                return new WatchFolderPathConflict { Reason = "WatchFolderOverlapsWatchFolder", ConflictPath = otherWatchFolder.Path };
             }
 
             return null;
+        }
+
+        private static bool Overlaps(string existing, string path)
+        {
+            return existing.PathEquals(path) || existing.IsParentPath(path) || path.IsParentPath(existing);
+        }
+
+        private string GetSeriesTitle(int seriesId)
+        {
+            try
+            {
+                return _seriesService.GetSeries(seriesId)?.Title;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         public WatchFolderHealth CheckAccess(WatchFolder watchFolder)

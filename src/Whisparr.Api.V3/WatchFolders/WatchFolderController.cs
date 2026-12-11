@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
+using NzbDrone.Common.Extensions;
 using NzbDrone.Core.Localization;
 using NzbDrone.Core.MediaFiles.WatchFolders;
 using NzbDrone.Core.Tv;
@@ -38,9 +39,37 @@ namespace Whisparr.Api.V3.WatchFolders
                 .SetValidator(pathExistsValidator)
                 .SetValidator(new SystemFolderValidator())
                 .Must((resource, path) => _watchFolderService.GetPathConflict(path, resource.Id) == null)
-                .WithMessage((resource, path) => localizationService.GetLocalizedString(_watchFolderService.GetPathConflict(path, resource.Id) ?? "WatchFolderInvalidPath"));
+                .WithMessage((resource, path) => DescribeConflict(localizationService, _watchFolderService.FindPathConflict(path, resource.Id)));
 
             SharedValidator.RuleFor(c => c.ImportMode).IsInEnum();
+        }
+
+        private static string DescribeConflict(ILocalizationService localizationService, WatchFolderPathConflict conflict)
+        {
+            if (conflict == null)
+            {
+                return localizationService.GetLocalizedString("WatchFolderInvalidPath");
+            }
+
+            if (conflict.SiteTitle.IsNotNullOrWhiteSpace())
+            {
+                return localizationService.GetLocalizedString("WatchFolderOverlapsSiteFolderDetail", new Dictionary<string, object>
+                {
+                    { "site", conflict.SiteTitle },
+                    { "path", conflict.ConflictPath }
+                });
+            }
+
+            if (conflict.ConflictPath.IsNotNullOrWhiteSpace() &&
+                (conflict.Reason == "WatchFolderOverlapsRootFolder" || conflict.Reason == "WatchFolderOverlapsWatchFolder"))
+            {
+                return localizationService.GetLocalizedString(conflict.Reason + "Detail", new Dictionary<string, object>
+                {
+                    { "path", conflict.ConflictPath }
+                });
+            }
+
+            return localizationService.GetLocalizedString(conflict.Reason);
         }
 
         protected override WatchFolderResource GetResourceById(int id)
