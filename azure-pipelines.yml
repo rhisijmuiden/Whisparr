@@ -17,7 +17,7 @@ variables:
   sentryUrl: 'https://sentry.servarr.com'
   dotnetVersion: '6.0.427'
   nodeVersion: '20.X'
-  innoVersion: '6.2.2'
+  innoVersion: '6.7.4'
   windowsImage: 'windows-2022'
   linuxImage: 'ubuntu-22.04'
   macImage: 'macOS-15'
