@@ -105,7 +105,9 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
         {
             Mocker.GetMock<ISearchForNewSeries>().Setup(s => s.SearchForNewSeries(It.IsAny<string>())).Throws(new InvalidOperationException("down"));
 
-            Subject.TryAddSite(_watchFolder, File(@"Blacked\a.mp4")).Should().BeNull();
+            // The second file gets the same answer without another lookup
+            Subject.TryAddSite(_watchFolder, File(@"Blacked\a.mp4")).Problem.Should().Be("WatchFolderReasonSiteLookupFailed");
+            Subject.TryAddSite(_watchFolder, File(@"Blacked\b.mp4")).Problem.Should().Be("WatchFolderReasonSiteLookupFailed");
             ExceptionVerification.ExpectedWarns(1);
         }
 
@@ -130,6 +132,20 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
             result.Series.Title.Should().Be("Blacked");
             result.Series.Id.Should().Be(0);
             Mocker.GetMock<IAddSeriesService>().Verify(s => s.AddSeries(It.IsAny<Series>()), Times.Never());
+        }
+
+        [Test]
+        public void should_say_why_site_could_not_be_added()
+        {
+            GivenSearchResult("Blacked", new Series { TvdbId = 7, Title = "Blacked" });
+            Mocker.GetMock<IAddSeriesService>().Setup(s => s.AddSeries(It.IsAny<Series>())).Throws(new FluentValidation.ValidationException("folder in use"));
+
+            var result = Subject.TryAddSite(_watchFolder, File(@"Blacked\a.mp4"));
+
+            result.Series.Should().BeNull();
+            result.Problem.Should().Be("WatchFolderReasonSiteAddFailed");
+            result.ProblemDetail.Should().Contain("folder in use");
+            ExceptionVerification.ExpectedWarns(1);
         }
     }
 }

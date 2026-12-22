@@ -13,6 +13,7 @@ import Button from 'Components/Link/Button';
 import Link from 'Components/Link/Link';
 import SpinnerButton from 'Components/Link/SpinnerButton';
 import LoadingIndicator from 'Components/Loading/LoadingIndicator';
+import ConfirmModal from 'Components/Modal/ConfirmModal';
 import PageContent from 'Components/Page/PageContent';
 import PageContentBody from 'Components/Page/PageContentBody';
 import PageToolbar from 'Components/Page/Toolbar/PageToolbar';
@@ -25,11 +26,11 @@ import { icons, inputTypes, kinds } from 'Helpers/Props';
 import { executeCommand } from 'Store/Actions/commandActions';
 import createCommandExecutingSelector from 'Store/Selectors/createCommandExecutingSelector';
 import { InputChanged } from 'typings/inputs';
-import getQueryPath from 'Utilities/Fetch/getQueryPath';
 import formatBytes from 'Utilities/Number/formatBytes';
 import getErrorMessage from 'Utilities/Object/getErrorMessage';
 import translate from 'Utilities/String/translate';
 import LearnedRules, { RULES_PATH } from './LearnedRules';
+import requestApi, { apiHeaders } from './requestApi';
 import ReviewPanel, { ConfidenceBadge } from './ReviewPanel';
 import styles from './AutoImport.css';
 
@@ -51,7 +52,8 @@ type ItemStatus =
   | 'rejected'
   | 'failed'
   | 'needsReview'
-  | 'preview';
+  | 'preview'
+  | 'inLibrary';
 
 type StatusFilter = 'problems' | 'all' | ItemStatus;
 
@@ -81,6 +83,7 @@ interface WatchFolder {
   failed: number;
   needsReview: number;
   preview: number;
+  inLibrary: number;
 }
 
 interface WatchFolderItem {
@@ -143,6 +146,7 @@ const STATUS_STATE: Record<ItemStatus, 'ok' | 'info' | 'warning' | 'error'> = {
   failed: 'error',
   needsReview: 'info',
   preview: 'info',
+  inLibrary: 'ok',
 };
 
 const STATUS_LABEL: Record<ItemStatus, string> = {
@@ -153,6 +157,7 @@ const STATUS_LABEL: Record<ItemStatus, string> = {
   failed: 'WatchFolderStatusFailed',
   needsReview: 'WatchFolderStatusNeedsReview',
   preview: 'WatchFolderStatusPreview',
+  inLibrary: 'WatchFolderStatusInLibrary',
 };
 
 const FILTERS: StatusFilter[] = [
@@ -165,7 +170,10 @@ const FILTERS: StatusFilter[] = [
   'noMatch',
   'rejected',
   'failed',
+  'inLibrary',
 ];
+
+const SAME_VIDEO = 'WatchFolderReasonSameVideo';
 
 function describeMatch(matchedBy?: string) {
   if (!matchedBy) {
@@ -193,7 +201,7 @@ function describeTried(message?: string) {
   }
 
   return message
-    .split(', ')
+    .split(message.includes('\n') ? '\n' : ', ')
     .map((step) =>
       step.startsWith('Folder:')
         ? `"${step.substring(7)}"`
@@ -260,6 +268,10 @@ function AutoImport() {
 
   const [form, setForm] = useState<WatchFolderForm | null>(null);
   const [filter, setFilter] = useState<StatusFilter>('problems');
+  const [reasonFilter, setReasonFilter] = useState<string | null>(null);
+  const [findingId, setFindingId] = useState<number | null>(null);
+  const [duplicatesToRemove, setDuplicatesToRemove] = useState<number[]>([]);
+  const [isRemoving, setIsRemoving] = useState(false);
   const [pendingId, setPendingId] = useState<number | null>(null);
 
   const isScanning = useSelector(
@@ -317,17 +329,7 @@ function AutoImport() {
   const handleRetryAllPress = useCallback(() => handleScan(true), [handleScan]);
 
   const request = useCallback(async (path: string, method: string) => {
-    const response = await fetch(getQueryPath(path), {
-      method,
-      headers: {
-        'X-Api-Key': window.Whisparr.apiKey,
-        'X-Whisparr-Client': 'Whisparr',
-      },
-    });
-
-    if (!response.ok) {
-      throw new Error(response.statusText);
-    }
+    await requestApi(path, { method });
   }, []);
 
   const handleDelete = useCallback(
@@ -364,27 +366,44 @@ function AutoImport() {
     [request, refresh, handleScan]
   );
 
+  const handleRemoveDuplicates = useCallback(async () => {
+    setIsRemoving(true);
+    setDeleteError(null);
+
+    const errors: string[] = [];
+
+    for (const id of duplicatesToRemove) {
+      try {
+        await request(`${ITEMS_PATH}/${id}/file`, 'DELETE');
+      } catch (e) {
+        const file = items.data?.find((i) => i.id === id)?.relativePath ?? id;
+        errors.push(`${file}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+
+    setIsRemoving(false);
+    setDuplicatesToRemove([]);
+    setDeleteError(errors.length ? errors.join('\n') : null);
+    refresh();
+  }, [duplicatesToRemove, items.data, request, refresh]);
+
+  const handleCancelRemove = useCallback(() => setDuplicatesToRemove([]), []);
+
+  const handleFilterPress = useCallback((value: StatusFilter) => {
+    setFilter(value);
+    setReasonFilter(null);
+  }, []);
+
   const handleToggleEnabled = useCallback(
     async (folder: WatchFolder) => {
       setPendingId(folder.id);
 
       try {
-        const response = await fetch(
-          getQueryPath(`${FOLDERS_PATH}/${folder.id}`),
-          {
-            method: 'PUT',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Api-Key': window.Whisparr.apiKey,
-              'X-Whisparr-Client': 'Whisparr',
-            },
-            body: JSON.stringify({ ...folder, enabled: !folder.enabled }),
-          }
-        );
-
-        if (!response.ok) {
-          throw new Error(response.statusText);
-        }
+        await requestApi(`${FOLDERS_PATH}/${folder.id}`, {
+          method: 'PUT',
+          headers: apiHeaders(true),
+          body: JSON.stringify({ ...folder, enabled: !folder.enabled }),
+        });
       } catch (e) {
         setDeleteError(e instanceof Error ? e.message : String(e));
       } finally {
@@ -425,7 +444,7 @@ function AutoImport() {
     []
   );
 
-  const filteredItems = useMemo(() => {
+  const statusItems = useMemo(() => {
     const all = items.data ?? [];
 
     if (filter === 'all') {
@@ -444,6 +463,39 @@ function AutoImport() {
 
     return all.filter((i) => i.status === filter);
   }, [items.data, filter]);
+
+  // How many files share a reason, so a long list reads as a few causes
+  const reasons = useMemo(() => {
+    const counts = new Map<string, number>();
+
+    statusItems.forEach(({ status, reason }) => {
+      if (reason && status !== 'imported') {
+        counts.set(reason, (counts.get(reason) ?? 0) + 1);
+      }
+    });
+
+    return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+  }, [statusItems]);
+
+  const activeReason = reasons.some(([reason]) => reason === reasonFilter)
+    ? reasonFilter
+    : null;
+
+  const filteredItems = useMemo(
+    () =>
+      activeReason
+        ? statusItems.filter((i) => i.reason === activeReason)
+        : statusItems,
+    [statusItems, activeReason]
+  );
+
+  const duplicateIds = useMemo(
+    () =>
+      (items.data ?? [])
+        .filter((i) => i.status === 'inLibrary' && i.reason === SAME_VIDEO)
+        .map((i) => i.id),
+    [items.data]
+  );
 
   const totals = useMemo(() => {
     const list = folders.data ?? [];
@@ -525,7 +577,11 @@ function AutoImport() {
           </div>
         </div>
 
-        {deleteError ? <Alert kind={kinds.DANGER}>{deleteError}</Alert> : null}
+        {deleteError ? (
+          <Alert kind={kinds.DANGER} className={styles.errorList}>
+            {deleteError}
+          </Alert>
+        ) : null}
 
         {form ? (
           <section className={styles.formCard}>
@@ -796,6 +852,12 @@ function AutoImport() {
                         {translate('WatchFolderStatusNeedsReview')}
                       </span>
                     ) : null}
+                    {folder.inLibrary ? (
+                      <span className={styles.counterOk}>
+                        {folder.inLibrary}{' '}
+                        {translate('WatchFolderStatusInLibrary')}
+                      </span>
+                    ) : null}
                   </div>
 
                   <div className={styles.folderFooter}>
@@ -867,13 +929,52 @@ function AutoImport() {
                     styles.filter,
                     filter === f && styles.filterActive
                   )}
-                  onClick={() => setFilter(f)}
+                  onClick={() => handleFilterPress(f)}
                 >
                   {filterLabel(f)}
                 </button>
               ))}
             </div>
           </div>
+
+          {reasons.length ? (
+            <div className={styles.reasons}>
+              <div className={styles.reasonsTitle}>
+                {translate('WatchFolderWhyNotImported')}
+              </div>
+              {reasons.map(([reason, count]) => (
+                <button
+                  key={reason}
+                  type="button"
+                  aria-pressed={activeReason === reason}
+                  className={classNames(
+                    styles.reason,
+                    activeReason === reason && styles.reasonActive
+                  )}
+                  onClick={() =>
+                    setReasonFilter(activeReason === reason ? null : reason)
+                  }
+                >
+                  <span className={styles.reasonCount}>{count}</span>
+                  <span>{translate(reason)}</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          {filter === 'inLibrary' && duplicateIds.length ? (
+            <div className={styles.bulkActions}>
+              <Button
+                kind={kinds.DANGER}
+                onPress={() => setDuplicatesToRemove(duplicateIds)}
+              >
+                <Icon name={icons.DELETE} />{' '}
+                {translate('WatchFolderRemoveDuplicates', {
+                  count: duplicateIds.length,
+                })}
+              </Button>
+            </div>
+          ) : null}
 
           {items.error ? (
             <Alert kind={kinds.DANGER}>{getErrorMessage(items.error)}</Alert>
@@ -906,7 +1007,7 @@ function AutoImport() {
                       <ConfidenceBadge value={item.confidence} />
                     </div>
                     <ItemDetail item={item} />
-                    {item.status === 'needsReview' ? (
+                    {item.status === 'needsReview' || findingId === item.id ? (
                       <ReviewPanel
                         itemId={item.id}
                         suggestedEpisodeId={item.episodeId}
@@ -932,6 +1033,34 @@ function AutoImport() {
                     <div className={styles.muted}>
                       {new Date(item.lastAttempt).toLocaleString()}
                     </div>
+                    {item.attempts > 1 && item.status !== 'imported' ? (
+                      <div className={styles.muted}>
+                        {translate('WatchFolderAttempts', {
+                          count: item.attempts,
+                        })}
+                      </div>
+                    ) : null}
+                    {item.status === 'noMatch' || item.status === 'rejected' ? (
+                      <Button
+                        className={styles.retryButton}
+                        onPress={() =>
+                          setFindingId(findingId === item.id ? null : item.id)
+                        }
+                      >
+                        <Icon name={icons.SEARCH} />{' '}
+                        {translate('WatchFolderFindScene')}
+                      </Button>
+                    ) : null}
+                    {item.reason === SAME_VIDEO ? (
+                      <Button
+                        className={styles.retryButton}
+                        kind={kinds.DANGER}
+                        onPress={() => setDuplicatesToRemove([item.id])}
+                      >
+                        <Icon name={icons.DELETE} />{' '}
+                        {translate('WatchFolderRemoveDuplicate')}
+                      </Button>
+                    ) : null}
                     {item.status === 'imported' ? null : (
                       <SpinnerButton
                         className={styles.retryButton}
@@ -948,6 +1077,19 @@ function AutoImport() {
             </div>
           ) : null}
         </section>
+
+        <ConfirmModal
+          isOpen={duplicatesToRemove.length > 0}
+          kind={kinds.DANGER}
+          title={translate('WatchFolderRemoveDuplicate')}
+          message={translate('WatchFolderRemoveDuplicatesMessage', {
+            count: duplicatesToRemove.length,
+          })}
+          confirmLabel={translate('WatchFolderRemoveDuplicate')}
+          isSpinning={isRemoving}
+          onConfirm={handleRemoveDuplicates}
+          onCancel={handleCancelRemove}
+        />
       </PageContentBody>
     </PageContent>
   );

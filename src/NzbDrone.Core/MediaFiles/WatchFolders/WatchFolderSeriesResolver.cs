@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using NLog;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.MediaFiles.VideoHash;
+using NzbDrone.Core.MetadataSource;
 using NzbDrone.Core.MetadataSource.StashDb;
 using NzbDrone.Core.Parser;
 using NzbDrone.Core.Tv;
@@ -19,6 +20,9 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
 
         // Site names the video hash pointed at that are not in the library (for adding them)
         public List<string> SuggestedSites { get; set; } = new List<string>();
+
+        // Why the video hash could not be looked up, null when it worked or was not needed
+        public string HashLookupError { get; set; }
     }
 
     public interface IWatchFolderSeriesResolver
@@ -108,6 +112,19 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             if (series != null)
             {
                 return Found(result, series, "FileName");
+            }
+
+            // "Kimholland.nl - Title": the site's web address or name up front
+            var prefix = GetSitePrefix(fileName);
+
+            if (prefix != null)
+            {
+                series = _seriesService.FindByTitle(prefix);
+
+                if (series != null)
+                {
+                    return Found(result, series, "FileName");
+                }
             }
 
             // 2. Studio code in the file name: "MIKR-058.mp4"
@@ -230,10 +247,26 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             }
             catch (StashDbException ex)
             {
-                _logger.Debug("Video hash lookup for '{0}' failed: {1}", filePath, ex.Message);
+                _logger.Warn("Video hash lookup for '{0}' failed: {1}", filePath, ex.Message);
+                result.HashLookupError = ex.Message;
             }
 
             return null;
+        }
+
+        /// <summary>The part before " - " without web address noise, or null.</summary>
+        public static string GetSitePrefix(string fileName)
+        {
+            var dash = fileName?.IndexOf(" - ", System.StringComparison.Ordinal) ?? -1;
+
+            if (dash <= 0)
+            {
+                return null;
+            }
+
+            var prefix = SiteSearchNormalizer.Clean(fileName.Substring(0, dash));
+
+            return prefix.IsNullOrWhiteSpace() ? null : prefix;
         }
 
         public static string CleanCollectionName(string folderName)

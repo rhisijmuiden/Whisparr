@@ -230,6 +230,61 @@
   color: #fff;
 }
 
+.errorList {
+  white-space: pre-line;
+}
+
+.reasons {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  margin-bottom: 14px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background-color: var(--cardBackgroundColor);
+  box-shadow: 0 2px 8px var(--cardShadowColor);
+}
+
+.reasonsTitle {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.reason {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.reason:hover {
+  background-color: var(--rowHoverBackgroundColor, rgba(127, 127, 127, 0.08));
+}
+
+.reasonActive {
+  border-color: var(--themeLightColor, #7b3fa0);
+}
+
+.reasonCount {
+  flex: 0 0 auto;
+  min-width: 30px;
+  text-align: right;
+  font-weight: 700;
+}
+
+.bulkActions {
+  margin-bottom: 14px;
+}
+
 .list {
   overflow: hidden;
   border-radius: 14px;

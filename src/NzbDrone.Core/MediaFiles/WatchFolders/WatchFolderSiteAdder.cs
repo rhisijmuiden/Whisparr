@@ -23,13 +23,18 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
 
         // False when the site turned out to be in the library already (under another name)
         public bool IsNew { get; set; }
+
+        // Set instead of Series when a site could not be looked up or added: a reason the user can act on
+        public string Problem { get; set; }
+        public string ProblemDetail { get; set; }
     }
 
     public interface IWatchFolderSiteAdder
     {
         /// <summary>
         /// Looks up the site of a file that matched nothing in the library and adds it.
-        /// Returns null when no site with exactly that name exists in the metadata source.
+        /// Returns null when no site with exactly that name exists in the metadata source, and a result
+        /// without a series but with a problem when the lookup or adding the site failed.
         /// </summary>
         WatchFolderSiteAddResult TryAddSite(WatchFolder watchFolder, string filePath, IEnumerable<string> extraCandidates = null, bool dryRun = false);
 
@@ -65,7 +70,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
         private readonly Logger _logger;
 
         private readonly object _lock = new object();
-        private readonly Dictionary<string, DateTime> _notFound = new Dictionary<string, DateTime>();
+        private readonly Dictionary<string, (DateTime RetryAfter, WatchFolderSiteAddResult Problem)> _skipped = new Dictionary<string, (DateTime RetryAfter, WatchFolderSiteAddResult Problem)>();
         private int _addedThisScan;
 
         public WatchFolderSiteAdder(ISearchForNewSeries searchProxy,
@@ -97,8 +102,10 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             {
                 if (_addedThisScan >= MaxSitesPerScan)
                 {
-                    return null;
+                    return Problem("WatchFolderReasonSiteLimit", MaxSitesPerScan.ToString());
                 }
+
+                WatchFolderSiteAddResult problem = null;
 
                 // Studios the video hash pointed at come first, they are the most reliable
                 var candidates = (extraCandidates ?? Enumerable.Empty<string>())
@@ -110,14 +117,16 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
                 {
                     var result = FindAndAdd(watchFolder, candidate, dryRun);
 
-                    if (result != null)
+                    if (result?.Series != null)
                     {
                         result.FoundBy = candidate;
                         return result;
                     }
+
+                    problem ??= result;
                 }
 
-                return null;
+                return problem;
             }
         }
 
@@ -135,11 +144,11 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             }
 
             // "Site - Title" / "[Site] Title"
-            var dash = fileName.IndexOf(" - ", StringComparison.Ordinal);
+            var prefix = WatchFolderSeriesResolver.GetSitePrefix(fileName);
 
-            if (dash > 0)
+            if (prefix != null)
             {
-                candidates.Add(fileName.Substring(0, dash));
+                candidates.Add(prefix);
             }
 
             if (fileName.StartsWith("["))
@@ -168,9 +177,9 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
         {
             var cleanCandidate = candidate.CleanSeriesTitle();
 
-            if (_notFound.TryGetValue(cleanCandidate, out var retryAfter) && retryAfter > DateTime.UtcNow)
+            if (_skipped.TryGetValue(cleanCandidate, out var skipped) && skipped.RetryAfter > DateTime.UtcNow)
             {
-                return null;
+                return skipped.Problem;
             }
 
             List<Series> results;
@@ -182,16 +191,14 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             catch (Exception ex)
             {
                 _logger.Warn(ex, "Auto import: looking up site '{0}' failed", candidate);
-                _notFound[cleanCandidate] = DateTime.UtcNow + ErrorRetry;
-                return null;
+                return Skip(cleanCandidate, ErrorRetry, Problem("WatchFolderReasonSiteLookupFailed", $"{candidate}: {ex.Message}"));
             }
 
             var site = results?.FirstOrDefault(s => IsSameName(s, cleanCandidate));
 
             if (site == null)
             {
-                _notFound[cleanCandidate] = DateTime.UtcNow + NotFoundRetry;
-                return null;
+                return Skip(cleanCandidate, NotFoundRetry, null);
             }
 
             // Known under another name (alternate title, renamed site): use what is there
@@ -213,7 +220,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             if (rootFolderPath == null || qualityProfileId == 0)
             {
                 _logger.Warn("Auto import: found site '{0}' for '{1}', but there is no root folder or quality profile to add it with", site.Title, candidate);
-                return null;
+                return Problem("WatchFolderReasonSiteNoRootFolder", site.Title);
             }
 
             var monitor = watchFolder.AutoAddMonitor == MonitorTypes.Unknown ? MonitorTypes.Existing : watchFolder.AutoAddMonitor;
@@ -241,9 +248,21 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             {
                 // Usually: the site folder already exists for a site with another name
                 _logger.Warn("Auto import: could not add site '{0}': {1}", site.Title, ex.Message);
-                _notFound[cleanCandidate] = DateTime.UtcNow + NotFoundRetry;
-                return null;
+                return Skip(cleanCandidate, NotFoundRetry, Problem("WatchFolderReasonSiteAddFailed", $"{site.Title}: {ex.Message}"));
             }
+        }
+
+        // Remembers the outcome, so the other files of the same site do not ask the metadata source again
+        private WatchFolderSiteAddResult Skip(string cleanCandidate, TimeSpan retry, WatchFolderSiteAddResult problem)
+        {
+            _skipped[cleanCandidate] = (DateTime.UtcNow + retry, problem);
+
+            return problem;
+        }
+
+        private static WatchFolderSiteAddResult Problem(string reason, string detail)
+        {
+            return new WatchFolderSiteAddResult { Problem = reason, ProblemDetail = detail };
         }
 
         private static bool IsSameName(Series site, string cleanCandidate)

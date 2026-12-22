@@ -17,6 +17,7 @@ interface CssExports {
   'rule': string;
   'rulePath': string;
   'rules': string;
+  'search': string;
   'selected': string;
   'title': string;
 }

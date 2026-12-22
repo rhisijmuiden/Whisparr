@@ -172,6 +172,29 @@ namespace NzbDrone.Core.Parser
             return best.Episode;
         }
 
+        /// <summary>
+        /// The scenes that have the most performers named, when that is more than one scene: the file is one of these.
+        /// </summary>
+        public static List<Episode> FindTiedByPerformers(IEnumerable<Episode> episodes, params string[] candidates)
+        {
+            var compactCandidates = (candidates ?? Array.Empty<string>()).Where(c => c.IsNotNullOrWhiteSpace())
+                                                                 .Select(SiteSearchNormalizer.Compact)
+                                                                 .ToList();
+
+            if (episodes == null || !compactCandidates.Any())
+            {
+                return new List<Episode>();
+            }
+
+            var best = episodes.Where(e => e != null)
+                               .GroupBy(e => compactCandidates.Max(c => CountPerformers(e, c)))
+                               .Where(g => g.Key > 0)
+                               .OrderByDescending(g => g.Key)
+                               .FirstOrDefault();
+
+            return best?.ToList() ?? new List<Episode>();
+        }
+
         private static SceneTitleMatch Match(List<Episode> episodes, string candidate, bool strict)
         {
             var compactCandidate = SiteSearchNormalizer.Compact(candidate);

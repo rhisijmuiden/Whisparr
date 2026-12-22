@@ -173,21 +173,37 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Aggregation.Aggregators
                 {
                     episode = TryMatchByStashDb(localEpisode, episodes);
 
-                    if (episode == null)
+                    // The site name itself can hold a performer's name, that says nothing about the scene
+                    var namesWithoutSite = names.Select(n => SceneSuggester.RemoveSiteName(n, localEpisode.Series.Title)).ToArray();
+
+                    if (episode == null && !titleMatch.Candidates.Any())
                     {
-                        // Title unknown, but the performers in the name point at one scene of this site
-                        episode = SceneTitleMatcher.FindByPerformersOnly(episodes, airDate, 1, names);
+                        episode = SceneSuggester.FindByTitleWords(episodes, localEpisode.Series.Title, names);
 
                         if (episode != null)
                         {
-                            _logger.Debug("Matched '{0}' to scene '{1}' ({2}) by performers", localEpisode.Path, episode.Title, episode.AirDate);
-                            localEpisode.EpisodeMatchedBy = "Performers";
+                            _logger.Debug("Matched '{0}' to scene '{1}' ({2}) by the words of its title", localEpisode.Path, episode.Title, episode.AirDate);
+                            localEpisode.EpisodeMatchedBy = "TitleWords";
                         }
                     }
 
                     if (episode == null)
                     {
-                        localEpisode.CandidateEpisodes = titleMatch.Candidates.Any() ? titleMatch.Candidates : sameDay;
+                        // Title unknown, but the performers in the name point at one scene of this site
+                        episode = SceneTitleMatcher.FindByPerformersOnly(episodes, airDate, 1, namesWithoutSite);
+
+                        if (episode != null)
+                        {
+                            _logger.Debug("Matched '{0}' to scene '{1}' ({2}) by performers", localEpisode.Path, episode.Title, episode.AirDate);
+                            localEpisode.EpisodeMatchedBy = SceneSuggester.NamesOtherPerformer(episode, namesWithoutSite[0]) ? "PerformersPartial" : "Performers";
+                        }
+                    }
+
+                    if (episode == null)
+                    {
+                        localEpisode.CandidateEpisodes = titleMatch.Candidates.Any() ? titleMatch.Candidates :
+                                                         sameDay.Any() ? sameDay :
+                                                         SceneTitleMatcher.FindTiedByPerformers(episodes, namesWithoutSite);
                     }
                 }
             }

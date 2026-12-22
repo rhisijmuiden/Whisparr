@@ -137,7 +137,7 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport
 
                 if (localEpisode.Episodes.Empty())
                 {
-                    decision = new ImportDecision(localEpisode, new ImportRejection(ImportRejectionReason.InvalidSeasonOrEpisode, "Invalid season or episode"));
+                    decision = new ImportDecision(localEpisode, new ImportRejection(ImportRejectionReason.InvalidSeasonOrEpisode, localEpisode.Series == null ? "No scene found for this file" : $"No scene of {localEpisode.Series.Title} matches this file"));
                 }
                 else
                 {
@@ -165,7 +165,7 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport
             {
                 _logger.Error(ex, "Couldn't import file. {0}", localEpisode.Path);
 
-                decision = new ImportDecision(localEpisode, new ImportRejection(ImportRejectionReason.Error, "Unexpected error processing file"));
+                decision = new ImportDecision(localEpisode, new ImportRejection(ImportRejectionReason.Error, $"Unexpected error processing file: {ex.Message}"));
             }
 
             if (decision == null)

@@ -5,8 +5,8 @@ import Icon from 'Components/Icon';
 import SpinnerButton from 'Components/Link/SpinnerButton';
 import LoadingIndicator from 'Components/Loading/LoadingIndicator';
 import { icons, kinds } from 'Helpers/Props';
-import getQueryPath from 'Utilities/Fetch/getQueryPath';
 import translate from 'Utilities/String/translate';
+import requestApi, { apiHeaders } from './requestApi';
 import styles from './ReviewPanel.css';
 
 interface Candidate {
@@ -15,16 +15,9 @@ interface Candidate {
   seriesTitle?: string;
   title: string;
   airDate?: string;
+  runtime: number;
   performers: string[];
   hasFile: boolean;
-}
-
-function headers(json = false): HeadersInit {
-  return {
-    ...(json ? { 'Content-Type': 'application/json' } : {}),
-    'X-Api-Key': window.Whisparr.apiKey,
-    'X-Whisparr-Client': 'Whisparr',
-  };
 }
 
 export function ConfidenceBadge({ value }: { value?: number }) {
@@ -61,6 +54,8 @@ function ReviewPanel({ itemId, suggestedEpisodeId, onDone }: ReviewPanelProps) {
   const [selected, setSelected] = useState<number | undefined>(
     suggestedEpisodeId
   );
+  const [term, setTerm] = useState('');
+  const [found, setFound] = useState<Candidate[] | null>(null);
   const [remember, setRemember] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,14 +63,10 @@ function ReviewPanel({ itemId, suggestedEpisodeId, onDone }: ReviewPanelProps) {
   useEffect(() => {
     let cancelled = false;
 
-    fetch(getQueryPath(`/watchfolder/items/${itemId}/candidates`), {
-      headers: headers(),
-    })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.statusText))))
-      .then((data: Candidate[]) => {
+    requestApi<Candidate[]>(`/watchfolder/items/${itemId}/candidates`)
+      .then((data) => {
         if (!cancelled) {
-          setCandidates(data);
-          setSelected((current) => current ?? data[0]?.episodeId);
+          setCandidates(data ?? []);
         }
       })
       .catch((e: Error) => {
@@ -90,24 +81,54 @@ function ReviewPanel({ itemId, suggestedEpisodeId, onDone }: ReviewPanelProps) {
     };
   }, [itemId]);
 
+  useEffect(() => {
+    const query = term.trim();
+
+    if (query.length < 2) {
+      setFound(null);
+      return undefined;
+    }
+
+    let cancelled = false;
+
+    const timeout = window.setTimeout(() => {
+      requestApi<Candidate[]>(
+        `/watchfolder/items/${itemId}/scenes?term=${encodeURIComponent(query)}`
+      )
+        .then((data) => {
+          if (!cancelled) {
+            setError(null);
+            setFound(data ?? []);
+          }
+        })
+        .catch((e: Error) => {
+          if (!cancelled) {
+            setError(e.message);
+          }
+        });
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeout);
+    };
+  }, [itemId, term]);
+
+  const shown = found ?? candidates;
+
+  // A scene that is no longer listed must not be imported by accident
+  const isSelectedShown = !!shown?.some((c) => c.episodeId === selected);
+
   const handleApprove = useCallback(async () => {
     setIsSaving(true);
     setError(null);
 
     try {
-      const response = await fetch(
-        getQueryPath(`/watchfolder/items/${itemId}/approve`),
-        {
-          method: 'POST',
-          headers: headers(true),
-          body: JSON.stringify({ episodeId: selected, remember }),
-        }
-      );
-
-      if (!response.ok) {
-        const body = await response.json().catch(() => null);
-        throw new Error(body?.message ?? response.statusText);
-      }
+      await requestApi(`/watchfolder/items/${itemId}/approve`, {
+        method: 'POST',
+        headers: apiHeaders(true),
+        body: JSON.stringify({ episodeId: selected, remember }),
+      });
 
       onDone();
     } catch (e) {
@@ -123,9 +144,18 @@ function ReviewPanel({ itemId, suggestedEpisodeId, onDone }: ReviewPanelProps) {
 
       {candidates === null ? <LoadingIndicator size={20} /> : null}
 
-      {candidates?.length ? (
+      <input
+        className={styles.search}
+        type="search"
+        value={term}
+        placeholder={translate('WatchFolderSearchScenes')}
+        aria-label={translate('WatchFolderSearchScenes')}
+        onChange={(e) => setTerm(e.target.value)}
+      />
+
+      {shown?.length ? (
         <div className={styles.candidates} role="radiogroup">
-          {candidates.map((c) => (
+          {shown.map((c) => (
             <label
               key={c.episodeId}
               className={classNames(
@@ -143,7 +173,12 @@ function ReviewPanel({ itemId, suggestedEpisodeId, onDone }: ReviewPanelProps) {
               <div className={styles.candidateText}>
                 <div className={styles.candidateTitle}>{c.title}</div>
                 <div className={styles.candidateMeta}>
-                  {[c.seriesTitle, c.airDate, c.performers.join(', ')]
+                  {[
+                    c.seriesTitle,
+                    c.airDate,
+                    c.performers.join(', '),
+                    c.runtime ? `${c.runtime} min` : null,
+                  ]
                     .filter(Boolean)
                     .join(' · ')}
                   {c.hasFile ? ` · ${translate('WatchFolderHasFile')}` : null}
@@ -154,9 +189,9 @@ function ReviewPanel({ itemId, suggestedEpisodeId, onDone }: ReviewPanelProps) {
         </div>
       ) : null}
 
-      {candidates && !candidates.length && !error ? (
+      {found && !found.length && !error ? (
         <div className={styles.candidateMeta}>
-          {translate('WatchFolderNoCandidates')}
+          {translate('WatchFolderSearchNoResults')}
         </div>
       ) : null}
 
@@ -166,7 +201,7 @@ function ReviewPanel({ itemId, suggestedEpisodeId, onDone }: ReviewPanelProps) {
         <SpinnerButton
           kind={kinds.PRIMARY}
           isSpinning={isSaving}
-          isDisabled={!selected}
+          isDisabled={!isSelectedShown}
           onPress={handleApprove}
         >
           <Icon name={icons.CHECK} /> {translate('WatchFolderImportThis')}

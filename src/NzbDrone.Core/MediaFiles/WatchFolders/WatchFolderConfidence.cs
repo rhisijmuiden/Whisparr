@@ -38,6 +38,12 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             }
         }
 
+        /// <summary>Found by likeness only. Fine for a scene without a file, not for replacing one.</summary>
+        public static bool IsUncertainScene(string matchedBy)
+        {
+            return matchedBy is "TitleWords" or "Performers" or "PerformersPartial";
+        }
+
         public static int SceneScore(string matchedBy)
         {
             switch (matchedBy)
@@ -52,7 +58,10 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
                 case "Title":
                     return 85;
                 case "Performers":
+                case "TitleWords":
                     return 80;
+                case "PerformersPartial":
+                    return 75;
                 case "StashDbSearch":
                     return 70;
                 default:
