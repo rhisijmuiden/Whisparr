@@ -4,8 +4,10 @@ using FluentAssertions;
 using Moq;
 using NUnit.Framework;
 using NzbDrone.Core.Download;
+using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.EpisodeImport;
+using NzbDrone.Core.MediaFiles.VideoHash;
 using NzbDrone.Core.MediaFiles.WatchFolders;
 using NzbDrone.Core.Parser.Model;
 using NzbDrone.Core.Test.Framework;
@@ -82,6 +84,117 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
             Subject.Approve(1, 12, false);
 
             _rules.Should().BeEmpty();
+        }
+
+        private string GivenDuplicate(bool libraryFileExists = true)
+        {
+            var library = Path.Combine(TempFolder, "library");
+            Directory.CreateDirectory(library);
+            var kept = Path.Combine(library, "kept.mp4");
+
+            if (libraryFileExists)
+            {
+                File.WriteAllBytes(kept, new byte[10]);
+            }
+
+            _item.Status = WatchFolderItemStatus.InLibrary;
+            _item.Reason = "WatchFolderReasonSameVideo";
+            Mocker.GetMock<ISeriesService>().Setup(s => s.GetAllSeriesPaths()).Returns(new Dictionary<int, string> { { 5, library } });
+            Mocker.GetMock<IVideoHashService>().Setup(s => s.TryComputeHash(_file)).Returns("abc");
+            Mocker.GetMock<IVideoHashService>().Setup(s => s.FindDuplicates("abc", _file)).Returns(new List<EpisodeFile> { new EpisodeFile { SeriesId = 5, RelativePath = "kept.mp4", Size = 10 } });
+
+            return kept;
+        }
+
+        private void VerifyDeleted(Times times)
+        {
+            Mocker.GetMock<IRecycleBinProvider>().Verify(s => s.DeleteFile(It.IsAny<string>(), It.IsAny<string>()), times);
+        }
+
+        [Test]
+        public void should_remove_duplicate_that_is_still_in_library()
+        {
+            GivenDuplicate();
+
+            Subject.RemoveDuplicate(1);
+
+            Mocker.GetMock<IRecycleBinProvider>().Verify(s => s.DeleteFile(_file, It.IsAny<string>()), Times.Once());
+            Mocker.GetMock<IWatchFolderItemRepository>().Verify(s => s.Delete(1), Times.Once());
+        }
+
+        [Test]
+        public void should_keep_file_when_library_path_is_the_same_file()
+        {
+            GivenDuplicate(false);
+            Directory.Delete(Path.Combine(TempFolder, "library"));
+
+            try
+            {
+                Directory.CreateSymbolicLink(Path.Combine(TempFolder, "library"), Path.GetDirectoryName(_file));
+            }
+            catch (IOException)
+            {
+                Assert.Ignore("No right to create links here");
+            }
+
+            Mocker.GetMock<IVideoHashService>().Setup(s => s.FindDuplicates("abc", _file)).Returns(new List<EpisodeFile> { new EpisodeFile { SeriesId = 5, RelativePath = "clip.mp4", Size = 10 } });
+
+            Assert.Throws<NzbDroneClientException>(() => Subject.RemoveDuplicate(1));
+            VerifyDeleted(Times.Never());
+            File.Exists(_file).Should().BeTrue();
+        }
+
+        [Test]
+        public void should_keep_file_when_library_copy_has_other_content()
+        {
+            File.WriteAllBytes(GivenDuplicate(), new byte[] { 0, 0, 0, 0, 1, 0, 0, 0, 0, 0 });
+
+            Assert.Throws<NzbDroneClientException>(() => Subject.RemoveDuplicate(1));
+            VerifyDeleted(Times.Never());
+            File.Exists(_file).Should().BeTrue();
+        }
+
+        [Test]
+        public void should_keep_file_when_library_no_longer_has_it()
+        {
+            GivenDuplicate(false);
+
+            Assert.Throws<NzbDroneClientException>(() => Subject.RemoveDuplicate(1));
+            VerifyDeleted(Times.Never());
+        }
+
+        [Test]
+        public void should_never_remove_file_that_is_not_a_duplicate()
+        {
+            GivenDuplicate();
+            _item.Status = WatchFolderItemStatus.Rejected;
+
+            Assert.Throws<NzbDroneClientException>(() => Subject.RemoveDuplicate(1));
+            VerifyDeleted(Times.Never());
+        }
+
+        [Test]
+        public void should_never_remove_file_outside_watch_folder()
+        {
+            GivenDuplicate();
+            _item.Path = Path.Combine(TempFolder, "elsewhere.mp4");
+
+            Assert.Throws<NzbDroneClientException>(() => Subject.RemoveDuplicate(1));
+            VerifyDeleted(Times.Never());
+        }
+
+        [Test]
+        public void should_search_scenes_of_the_site_by_title_and_performer()
+        {
+            _item.SeriesId = 5;
+            Mocker.GetMock<IEpisodeService>().Setup(s => s.GetEpisodeBySeries(5)).Returns(new List<Episode>
+            {
+                new Episode { Id = 1, Title = "Pool Party", Actors = new List<Actor> { new Actor { Name = "Haley Reed" } } },
+                new Episode { Id = 2, Title = "Pool Party" }
+            });
+
+            Subject.SearchScenes(1, "haley pool").Should().ContainSingle().Which.Id.Should().Be(1);
+            Subject.SearchScenes(1, " ").Should().BeEmpty();
         }
     }
 }

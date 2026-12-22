@@ -157,5 +157,27 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
             result.Series.Should().BeNull();
             result.SuggestedSites.Should().Contain("Tushy");
         }
+
+        [Test]
+        public void should_find_site_by_web_address_in_front_of_title()
+        {
+            Mocker.GetMock<ISeriesService>().Setup(s => s.FindByTitle("Kimholland")).Returns(_brazzers);
+
+            var result = Subject.Resolve(_root, Path.Combine(_root, "Some title", "Kimholland.nl - Some title.flv"));
+
+            result.Series.Should().Be(_brazzers);
+            result.MatchedBy.Should().Be("FileName");
+        }
+
+        [Test]
+        public void should_keep_error_of_failed_hash_lookup()
+        {
+            Mocker.GetMock<IStashDbProxy>().SetupGet(s => s.CanLookUpHashes).Returns(true);
+            Mocker.GetMock<IVideoHashService>().Setup(s => s.TryComputeHash(It.IsAny<string>())).Returns("abc");
+            Mocker.GetMock<IStashDbProxy>().Setup(s => s.FindByOsHashAnywhere("abc")).Throws(new StashDbException("status 429"));
+
+            Subject.Resolve(_root, Path.Combine(_root, "video_0001.mp4")).HashLookupError.Should().Be("status 429");
+            ExceptionVerification.ExpectedWarns(1);
+        }
     }
 }

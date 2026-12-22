@@ -191,7 +191,26 @@ namespace Whisparr.Api.V3.WatchFolders
         [Produces("application/json")]
         public List<WatchFolderCandidateResource> GetCandidates(int id)
         {
-            var episodes = _reviewService.GetCandidates(id);
+            return ToCandidates(_reviewService.GetCandidates(id));
+        }
+
+        // Look up a scene by hand, for files whose scene was not recognised
+        [HttpGet("items/{id:int}/scenes")]
+        [Produces("application/json")]
+        public List<WatchFolderCandidateResource> SearchScenes(int id, string term)
+        {
+            return ToCandidates(_reviewService.SearchScenes(id, term));
+        }
+
+        // Delete a file the library already has (goes to the recycle bin when there is one)
+        [HttpDelete("items/{id:int}/file")]
+        public void RemoveDuplicate(int id)
+        {
+            _reviewService.RemoveDuplicate(id);
+        }
+
+        private List<WatchFolderCandidateResource> ToCandidates(List<Episode> episodes)
+        {
             var series = episodes.Any()
                 ? _seriesService.GetSeries(episodes.Select(e => e.SeriesId).Distinct()).ToDictionary(s => s.Id)
                 : new Dictionary<int, NzbDrone.Core.Tv.Series>();
@@ -203,6 +222,7 @@ namespace Whisparr.Api.V3.WatchFolders
                                SeriesTitle = series.GetValueOrDefault(e.SeriesId)?.Title,
                                Title = e.Title,
                                AirDate = e.AirDate,
+                               Runtime = e.Runtime,
                                Performers = e.Actors?.Select(a => a.Name).Where(n => n.IsNotNullOrWhiteSpace()).ToList() ?? new List<string>(),
                                HasFile = e.EpisodeFileId > 0
                            })
@@ -286,7 +306,8 @@ namespace Whisparr.Api.V3.WatchFolders
                 Rejected = folderCounts.GetValueOrDefault(WatchFolderItemStatus.Rejected),
                 Failed = folderCounts.GetValueOrDefault(WatchFolderItemStatus.Failed),
                 NeedsReview = folderCounts.GetValueOrDefault(WatchFolderItemStatus.NeedsReview),
-                Preview = folderCounts.GetValueOrDefault(WatchFolderItemStatus.Preview)
+                Preview = folderCounts.GetValueOrDefault(WatchFolderItemStatus.Preview),
+                InLibrary = folderCounts.GetValueOrDefault(WatchFolderItemStatus.InLibrary)
             };
         }
 
@@ -327,6 +348,7 @@ namespace Whisparr.Api.V3.WatchFolders
         public int Failed { get; set; }
         public int NeedsReview { get; set; }
         public int Preview { get; set; }
+        public int InLibrary { get; set; }
     }
 
     public class WatchFolderItemResource : RestResource
@@ -358,6 +380,7 @@ namespace Whisparr.Api.V3.WatchFolders
         public string SeriesTitle { get; set; }
         public string Title { get; set; }
         public string AirDate { get; set; }
+        public int Runtime { get; set; }
         public List<string> Performers { get; set; }
         public bool HasFile { get; set; }
     }

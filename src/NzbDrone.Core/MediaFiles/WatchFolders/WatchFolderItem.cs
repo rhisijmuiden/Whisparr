@@ -22,7 +22,10 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
         NeedsReview = 5,
 
         // Dry run: what would happen, nothing was done
-        Preview = 6
+        Preview = 6,
+
+        // Nothing wrong: the library already has this video, or a better file of the scene
+        InLibrary = 7
     }
 
     /// <summary>

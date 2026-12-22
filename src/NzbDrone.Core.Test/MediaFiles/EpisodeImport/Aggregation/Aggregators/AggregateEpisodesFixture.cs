@@ -209,5 +209,22 @@ namespace NzbDrone.Core.Test.MediaFiles.EpisodeImport.Aggregation.Aggregators
             localEpisode.Episodes.Should().BeEmpty();
             localEpisode.CandidateEpisodes.Select(e => e.Id).Should().BeEquivalentTo(new[] { 20, 21 });
         }
+
+        [Test]
+        public void should_offer_scenes_of_performer_and_not_count_performer_in_site_name()
+        {
+            _series.Title = "Tad Pole Studio";
+            var localEpisode = GivenDatedFileWithoutDirectMatch("TadPoleStudio - Haley Reed", new List<Episode>
+            {
+                new Episode { Id = 20, Title = "Flatmate Moves In Today", Actors = new List<Actor> { new Actor { Name = "Haley Reed" } } },
+                new Episode { Id = 21, Title = "Blonde Visits The House", Actors = new List<Actor> { new Actor { Name = "Haley Reed" } } },
+                new Episode { Id = 22, Title = "Another Day Entirely", Actors = new List<Actor> { new Actor { Name = "Tad Pole" } } }
+            });
+
+            Subject.Aggregate(localEpisode, null);
+
+            localEpisode.Episodes.Should().BeEmpty();
+            localEpisode.CandidateEpisodes.Select(e => e.Id).Should().BeEquivalentTo(new[] { 20, 21 });
+        }
     }
 }

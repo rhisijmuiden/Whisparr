@@ -5,9 +5,12 @@ using System.Linq;
 using FluentAssertions;
 using Moq;
 using NUnit.Framework;
+using NzbDrone.Core.Configuration;
 using NzbDrone.Core.Download;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.EpisodeImport;
+using NzbDrone.Core.MediaFiles.MediaInfo;
+using NzbDrone.Core.MediaFiles.VideoHash;
 using NzbDrone.Core.MediaFiles.WatchFolders;
 using NzbDrone.Core.Parser.Model;
 using NzbDrone.Core.Qualities;
@@ -290,7 +293,7 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
         {
             GivenFile("Site/scene.mp4");
             GivenMatch();
-            var localEpisode = GivenDecision(false, rejections: new ImportRejection(ImportRejectionReason.Unknown, "Unknown scene"));
+            var localEpisode = GivenDecision(false, rejections: new ImportRejection(ImportRejectionReason.InvalidSeasonOrEpisode, "Unknown scene"));
             localEpisode.Episodes = new List<Episode>();
             localEpisode.CandidateEpisodes = new List<Episode> { new Episode { Id = 21 }, new Episode { Id = 22 } };
 
@@ -341,6 +344,48 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
             VerifyImported(Times.Once());
         }
 
+        [TestCase("Performers")]
+        [TestCase("TitleWords")]
+        public void should_ask_before_replacing_a_file_on_a_likely_match(string matchedBy)
+        {
+            GivenFile("Site/scene.mp4");
+            GivenMatch();
+            GivenDecision(true, matchedBy).Episodes[0].EpisodeFileId = 3;
+
+            Scan();
+
+            _items.Single().Status.Should().Be(WatchFolderItemStatus.NeedsReview);
+            _items.Single().Reason.Should().Be("WatchFolderReasonReplaceUnsure");
+            _items.Single().EpisodeId.Should().Be(11);
+            VerifyImported(Times.Never());
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void should_see_that_library_has_the_video_when_site_or_scene_is_unknown(bool siteKnown)
+        {
+            var file = GivenFile("Site/scene.mp4");
+            Mocker.GetMock<IConfigService>().SetupGet(s => s.RejectDuplicateVideos).Returns(true);
+            Mocker.GetMock<IVideoHashService>().Setup(s => s.TryComputeHash(file)).Returns("abc");
+            Mocker.GetMock<IVideoHashService>().Setup(s => s.FindDuplicates("abc", file)).Returns(new List<EpisodeFile> { new EpisodeFile { RelativePath = "have.mp4", Size = 100 } });
+
+            if (siteKnown)
+            {
+                GivenMatch();
+                GivenDecision(false, rejections: new ImportRejection(ImportRejectionReason.InvalidSeasonOrEpisode, "No scene")).Episodes.Clear();
+            }
+            else
+            {
+                GivenNoMatch("FileName");
+            }
+
+            Scan();
+
+            _items.Single().Status.Should().Be(WatchFolderItemStatus.InLibrary);
+            _items.Single().Reason.Should().Be("WatchFolderReasonSameVideo");
+            _items.Single().Message.Should().Be("have.mp4");
+        }
+
         [Test]
         public void should_not_replace_existing_file_with_lower_resolution()
         {
@@ -354,7 +399,7 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
 
             Scan();
 
-            _items.Single().Status.Should().Be(WatchFolderItemStatus.Rejected);
+            _items.Single().Status.Should().Be(WatchFolderItemStatus.InLibrary);
             VerifyImported(Times.Never());
         }
 
@@ -400,6 +445,136 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
             _items.Should().BeEmpty();
             _watchFolder.LastScanError.Should().Be("WatchFolderOverlapsRootFolder");
             ExceptionVerification.ExpectedWarns(1);
+        }
+
+        private void GivenUnknownScene(List<Episode> candidates, params Episode[] siteScenes)
+        {
+            var localEpisode = GivenDecision(false, rejections: new ImportRejection(ImportRejectionReason.InvalidSeasonOrEpisode, "No scene"));
+            localEpisode.Episodes = new List<Episode>();
+            localEpisode.CandidateEpisodes = candidates;
+            localEpisode.MediaInfo = new MediaInfoModel { RunTime = TimeSpan.FromMinutes(24) };
+            Mocker.GetMock<IEpisodeService>().Setup(s => s.GetEpisodeBySeries(5)).Returns(siteScenes.ToList());
+        }
+
+        [Test]
+        public void should_preselect_candidate_with_the_same_length()
+        {
+            GivenFile("Site/Site - Haley Reed.mp4");
+            GivenMatch();
+            GivenUnknownScene(new List<Episode> { new Episode { Id = 21, Runtime = 40 }, new Episode { Id = 22, Runtime = 24 } });
+
+            Scan();
+
+            _items.Single().Status.Should().Be(WatchFolderItemStatus.NeedsReview);
+            _items.Single().EpisodeId.Should().Be(22);
+            _items.Single().CandidateEpisodeIds.Should().Be("22,21");
+        }
+
+        [Test]
+        public void should_say_that_scene_is_unknown()
+        {
+            GivenFile("Site/Site - Luna Rose.mp4");
+            GivenMatch();
+            GivenUnknownScene(new List<Episode>(), new Episode { Id = 31, Title = "Something else", Runtime = 60 });
+
+            Scan();
+
+            _items.Single().Status.Should().Be(WatchFolderItemStatus.Rejected);
+            _items.Single().Reason.Should().Be("WatchFolderReasonSceneNotFound");
+            _items.Single().Message.Should().Be("Site (1 scenes)");
+        }
+
+        [Test]
+        public void should_offer_closest_scenes_without_choosing_one()
+        {
+            GivenFile("Site/Site - Wine Flaming.mp4");
+            GivenMatch();
+            GivenUnknownScene(new List<Episode>(), new Episode { Id = 31, Title = "Pool", Runtime = 24, Actors = new List<Actor> { new Actor { Name = "Wine Flame" } } });
+
+            Scan();
+
+            _items.Single().Reason.Should().Be("WatchFolderReasonClosestScenes");
+            _items.Single().CandidateEpisodeIds.Should().Be("31");
+            _items.Single().EpisodeId.Should().BeNull();
+        }
+
+        [Test]
+        public void should_say_that_site_has_no_scenes()
+        {
+            GivenFile("Site/scene.mp4");
+            GivenMatch();
+            GivenUnknownScene(new List<Episode>());
+
+            Scan();
+
+            _items.Single().Reason.Should().Be("WatchFolderReasonSiteHasNoScenes");
+        }
+
+        [TestCase(ImportRejectionReason.DuplicateVideo, WatchFolderItemStatus.InLibrary, "WatchFolderReasonSameVideo")]
+        [TestCase(ImportRejectionReason.NotCustomFormatUpgrade, WatchFolderItemStatus.InLibrary, "WatchFolderReasonBetterFile")]
+        [TestCase(ImportRejectionReason.Sample, WatchFolderItemStatus.Rejected, "WatchFolderReasonSample")]
+        [TestCase(ImportRejectionReason.MinimumFreeSpace, WatchFolderItemStatus.Failed, "WatchFolderReasonNoSpace")]
+        [TestCase(ImportRejectionReason.Error, WatchFolderItemStatus.Failed, "WatchFolderReasonImportFailed")]
+        public void should_explain_rejection(ImportRejectionReason rejection, WatchFolderItemStatus status, string reason)
+        {
+            GivenFile("Site/scene.mp4");
+            GivenMatch();
+            GivenDecision(false, rejections: new ImportRejection(rejection, "The facts"));
+
+            Scan();
+
+            _items.Single().Status.Should().Be(status);
+            _items.Single().Reason.Should().Be(reason);
+            _items.Single().Message.Should().Be("The facts");
+        }
+
+        [Test]
+        public void should_fail_with_the_error_when_file_can_not_be_moved()
+        {
+            GivenFile("Site/scene.mp4");
+            GivenMatch();
+            GivenDecision(true);
+            Mocker.GetMock<IImportApprovedEpisodes>()
+                  .Setup(s => s.Import(It.IsAny<List<ImportDecision>>(), true, null, It.IsAny<ImportMode>()))
+                  .Returns<List<ImportDecision>, bool, DownloadClientItem, ImportMode>((d, n, c, m) => new List<ImportResult> { new ImportResult(d[0], "Failed to import episode: disk full") });
+
+            Scan();
+
+            _items.Single().Status.Should().Be(WatchFolderItemStatus.Failed);
+            _items.Single().Reason.Should().Be("WatchFolderReasonMoveFailed");
+            _items.Single().Message.Should().Contain("disk full");
+        }
+
+        [TestCase("WatchFolderReasonSiteLookupFailed", WatchFolderItemStatus.Failed)]
+        [TestCase("WatchFolderReasonSiteLimit", WatchFolderItemStatus.Waiting)]
+        public void should_say_why_site_could_not_be_added(string problem, WatchFolderItemStatus status)
+        {
+            _watchFolder.AutoAddSites = true;
+            GivenFile("NewSite/scene.mp4");
+            GivenNoMatch();
+            Mocker.GetMock<IWatchFolderSiteAdder>()
+                  .Setup(s => s.TryAddSite(_watchFolder, It.IsAny<string>(), It.IsAny<IEnumerable<string>>(), false))
+                  .Returns(new WatchFolderSiteAddResult { Problem = problem, ProblemDetail = "detail" });
+
+            Scan();
+
+            _items.Single().Status.Should().Be(status);
+            _items.Single().Reason.Should().Be(problem);
+            _items.Single().Message.Should().Be("detail");
+        }
+
+        [Test]
+        public void should_say_when_video_hash_lookup_failed()
+        {
+            GivenFile("x/scene.mp4");
+            Mocker.GetMock<IWatchFolderSeriesResolver>()
+                  .Setup(s => s.Resolve(It.IsAny<WatchFolder>(), It.IsAny<string>()))
+                  .Returns(new WatchFolderMatch { HashLookupError = "status 429" });
+
+            Scan();
+
+            _items.Single().Status.Should().Be(WatchFolderItemStatus.Failed);
+            _items.Single().Reason.Should().Be("WatchFolderReasonHashLookupFailed");
         }
     }
 }
