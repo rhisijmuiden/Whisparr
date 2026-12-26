@@ -72,6 +72,15 @@ namespace NzbDrone.Core.Tv
                 seriesInfo = tuple.Item1;
                 episodes = tuple.Item2;
             }
+            catch (SeriesNotFoundException) when (series.MoviesOnly)
+            {
+                // Studios of movies are not always known as a site, that doesn't make them deleted
+                _logger.Debug("No site data for movie studio {0}", series.Title);
+                series.LastInfoSync = DateTime.UtcNow;
+                _seriesService.UpdateSeries(series, publishUpdatedEvent: false);
+
+                return series;
+            }
             catch (SeriesNotFoundException)
             {
                 if (series.Status != SeriesStatusType.Deleted)
@@ -83,6 +92,12 @@ namespace NzbDrone.Core.Tv
                 }
 
                 throw;
+            }
+
+            if (series.MoviesOnly)
+            {
+                seriesInfo.Seasons = new List<Season>();
+                episodes = new List<Episode>();
             }
 
             if (series.TvdbId != seriesInfo.TvdbId)
@@ -128,7 +143,11 @@ namespace NzbDrone.Core.Tv
             series.LastAired = lastAiredEpisode?.AirDateUtc;
 
             _seriesService.UpdateSeries(series, publishUpdatedEvent: false);
-            _refreshEpisodeService.RefreshEpisodeInfo(series, episodes);
+
+            if (!series.MoviesOnly)
+            {
+                _refreshEpisodeService.RefreshEpisodeInfo(series, episodes);
+            }
 
             _logger.Debug("Finished series refresh for {0}", series.Title);
             _eventAggregator.PublishEvent(new SeriesUpdatedEvent(series));

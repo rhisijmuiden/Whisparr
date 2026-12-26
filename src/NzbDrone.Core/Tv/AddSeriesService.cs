@@ -45,6 +45,13 @@ namespace NzbDrone.Core.Tv
         {
             Ensure.That(newSeries, () => newSeries).IsNotNull();
 
+            var moviesOnlySeries = FindMoviesOnlySeries(newSeries);
+
+            if (moviesOnlySeries != null)
+            {
+                return ConvertToFullSeries(moviesOnlySeries, newSeries);
+            }
+
             newSeries = AddSkyhookData(newSeries);
             newSeries = SetPropertiesAndValidate(newSeries);
 
@@ -58,6 +65,7 @@ namespace NzbDrone.Core.Tv
         {
             var added = DateTime.UtcNow;
             var seriesToAdd = new List<Series>();
+            var converted = new List<Series>();
             var existingSeriesTvdbIds = _seriesService.AllSeriesTvdbIds();
 
             foreach (var s in newSeries)
@@ -73,6 +81,14 @@ namespace NzbDrone.Core.Tv
 
                 try
                 {
+                    var moviesOnlySeries = FindMoviesOnlySeries(s);
+
+                    if (moviesOnlySeries != null)
+                    {
+                        converted.Add(ConvertToFullSeries(moviesOnlySeries, s));
+                        continue;
+                    }
+
                     var series = AddSkyhookData(s);
                     series = SetPropertiesAndValidate(series);
                     series.Added = added;
@@ -108,7 +124,43 @@ namespace NzbDrone.Core.Tv
                 }
             }
 
-            return _seriesService.AddSeries(seriesToAdd);
+            var addedSeries = _seriesService.AddSeries(seriesToAdd);
+
+            return converted.Any() ? addedSeries.Concat(converted).ToList() : addedSeries;
+        }
+
+        private Series FindMoviesOnlySeries(Series newSeries)
+        {
+            if (newSeries.MoviesOnly)
+            {
+                return null;
+            }
+
+            var existing = _seriesService.FindByTvdbId(newSeries.TvdbId);
+
+            return existing is { MoviesOnly: true } ? existing : null;
+        }
+
+        // The studio is already there for its movies, from now on its scenes are tracked as well.
+        // It keeps its folder, because the movies are in it.
+        private Series ConvertToFullSeries(Series existing, Series newSeries)
+        {
+            var path = existing.Path;
+            var rootFolderPath = existing.RootFolderPath;
+
+            existing.ApplyChanges(AddSkyhookData(newSeries));
+            existing.MoviesOnly = false;
+            existing.Path = path;
+            existing.RootFolderPath = rootFolderPath;
+
+            if (existing.AddOptions != null && existing.AddOptions.Monitor == MonitorTypes.None)
+            {
+                existing.Monitored = false;
+            }
+
+            _logger.Info("Studio {0} was only there for its movies, adding its scenes", existing);
+
+            return _seriesService.ConvertToFullSeries(existing);
         }
 
         private Series AddSkyhookData(Series newSeries)
@@ -118,6 +170,14 @@ namespace NzbDrone.Core.Tv
             try
             {
                 tuple = _seriesInfo.GetSeriesInfo(newSeries.TvdbId);
+            }
+            catch (Exception ex) when (newSeries.MoviesOnly && newSeries.Title.IsNotNullOrWhiteSpace())
+            {
+                // The site data only decorates the studio, ThePornDB already told its name
+                _logger.Debug(ex, "No site data for studio {0}, using the name from the movie", newSeries);
+                newSeries.Seasons = new List<Season>();
+
+                return newSeries;
             }
             catch (SeriesNotFoundException)
             {
@@ -130,6 +190,12 @@ namespace NzbDrone.Core.Tv
             }
 
             var series = tuple.Item1;
+
+            if (newSeries.MoviesOnly)
+            {
+                series.MoviesOnly = true;
+                series.Seasons = new List<Season>();
+            }
 
             // If seasons were passed in on the new series use them, otherwise use the seasons from Skyhook
             newSeries.Seasons = newSeries.Seasons != null && newSeries.Seasons.Any() ? newSeries.Seasons : series.Seasons;

@@ -86,7 +86,7 @@ namespace NzbDrone.Core.Parser
         {
             var seriesIds = _seriesService.GetAllSeriesPaths().Keys.ToList();
 
-            return seriesIds.Any() ? _episodeService.GetEpisodesBySeries(seriesIds) : new List<Episode>();
+            return seriesIds.Any() ? _episodeService.GetEpisodesBySeries(seriesIds).Scenes() : new List<Episode>();
         }
     }
 }

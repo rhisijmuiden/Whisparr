@@ -37,13 +37,19 @@ namespace NzbDrone.Core.Tv
                     return false;
                 }
 
+                if (series.MoviesOnly)
+                {
+                    _logger.Trace("Studio {0} only has movies, should not be refreshed.", series.Title);
+                    return false;
+                }
+
                 if (series.Status != SeriesStatusType.Ended)
                 {
                     _logger.Trace("Series {0} is not ended, should refresh.", series.Title);
                     return true;
                 }
 
-                var lastEpisode = _episodeService.GetEpisodeBySeries(series.Id).MaxBy(e => e.AirDateUtc);
+                var lastEpisode = _episodeService.GetEpisodeBySeries(series.Id).Scenes().MaxBy(e => e.AirDateUtc);
 
                 if (lastEpisode != null && lastEpisode.AirDateUtc > DateTime.UtcNow.AddDays(-30))
                 {

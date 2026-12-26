@@ -17,6 +17,9 @@ namespace NzbDrone.Core.Tv
         public const string AIR_DATE_FORMAT = "yyyy-MM-dd";
 
         public int SeriesId { get; set; }
+        public EpisodeItemType ItemType { get; set; }
+
+        // ThePornDB id. Scenes and movies have separate number ranges, never look it up without ItemType.
         public int TvdbId { get; set; }
         public string ExternalId { get; set; }
         public int EpisodeFileId { get; set; }
@@ -40,6 +43,7 @@ namespace NzbDrone.Core.Tv
         public Series Series { get; set; }
 
         public bool HasFile => EpisodeFileId > 0;
+        public bool IsMovie => ItemType == EpisodeItemType.Movie;
 
         public override string ToString()
         {

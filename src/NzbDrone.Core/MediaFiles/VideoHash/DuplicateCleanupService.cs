@@ -141,7 +141,7 @@ namespace NzbDrone.Core.MediaFiles.VideoHash
                 linkedFileIds.Add(episode.EpisodeFileId);
             }
 
-            var episodesBySeriesAndDate = episodes.Where(e => e.EpisodeFileId > 0 && e.AirDate.IsNotNullOrWhiteSpace())
+            var episodesBySeriesAndDate = episodes.Where(e => !e.IsMovie && e.EpisodeFileId > 0 && e.AirDate.IsNotNullOrWhiteSpace())
                                                   .GroupBy(e => (e.SeriesId, e.AirDate))
                                                   .ToDictionary(g => g.Key, g => g.ToList());
 

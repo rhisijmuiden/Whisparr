@@ -32,7 +32,8 @@ namespace NzbDrone.Core.Tv
             var successCount = 0;
             var failCount = 0;
 
-            var existingEpisodes = _episodeService.GetEpisodeBySeries(series.Id);
+            // Movies are not in the list of the site, they must never be updated or deleted here
+            var existingEpisodes = _episodeService.GetEpisodeBySeries(series.Id).Scenes();
             var seasons = series.Seasons;
             var hasExisting = existingEpisodes.Any();
 
