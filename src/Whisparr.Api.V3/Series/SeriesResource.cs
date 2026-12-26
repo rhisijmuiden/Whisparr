@@ -61,6 +61,9 @@ namespace Whisparr.Api.V3.Series
 
         public SeriesStatisticsResource Statistics { get; set; }
 
+        // View only: the studio is only there for its movies
+        public bool MoviesOnly { get; set; }
+
         public bool? EpisodesChanged { get; set; }
     }
 
@@ -78,6 +81,7 @@ namespace Whisparr.Api.V3.Series
                        Id = model.Id,
 
                        Title = model.Title,
+                       MoviesOnly = model.MoviesOnly,
 
                        // AlternateTitles
                        SortTitle = model.SortTitle,

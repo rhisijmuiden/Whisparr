@@ -12,6 +12,7 @@ namespace Whisparr.Api.V3.Config
         public string StandardEpisodeFormat { get; set; }
         public string JavEpisodeFormat { get; set; }
         public string SeriesFolderFormat { get; set; }
+        public string MovieFormat { get; set; }
         public bool IncludeSeriesTitle { get; set; }
         public bool IncludeEpisodeTitle { get; set; }
         public bool IncludeQuality { get; set; }
