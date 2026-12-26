@@ -9,6 +9,7 @@ using NzbDrone.Core.Download.Aggregation;
 using NzbDrone.Core.Download.History;
 using NzbDrone.Core.History;
 using NzbDrone.Core.Messaging.Events;
+using NzbDrone.Core.Movies;
 using NzbDrone.Core.Parser;
 using NzbDrone.Core.Parser.Model;
 using NzbDrone.Core.Tv;
@@ -42,6 +43,7 @@ namespace NzbDrone.Core.Download.TrackedDownloads
         private readonly ICustomFormatCalculationService _formatCalculator;
         private readonly ISeriesService _seriesService;
         private readonly IEpisodeService _episodeService;
+        private readonly IMovieMatchService _movieMatchService;
         private readonly Logger _logger;
         private readonly ICached<TrackedDownload> _cache;
 
@@ -54,6 +56,7 @@ namespace NzbDrone.Core.Download.TrackedDownloads
                                       IRemoteEpisodeAggregationService aggregationService,
                                       ISeriesService seriesService,
                                       IEpisodeService episodeService,
+                                      IMovieMatchService movieMatchService,
                                       Logger logger)
         {
             _parsingService = parsingService;
@@ -65,6 +68,7 @@ namespace NzbDrone.Core.Download.TrackedDownloads
             _seriesService = seriesService;
             _episodeService = episodeService;
             _cache = cacheManager.GetCache<TrackedDownload>(GetType());
+            _movieMatchService = movieMatchService;
             _logger = logger;
         }
 
@@ -129,6 +133,14 @@ namespace NzbDrone.Core.Download.TrackedDownloads
                 var isForceDownload = IsForceDownload(historyItems);
 
                 var downloadHistory = _downloadHistoryService.GetLatestDownloadHistoryItem(downloadItem.DownloadId);
+
+                // The grab says for sure that it is a movie, its name can't be parsed as a scene
+                var movieInfo = isForceDownload ? null : GetGrabbedMovieInfo(historyItems, trackedDownload.DownloadItem.Title);
+
+                if (movieInfo != null)
+                {
+                    parsedEpisodeInfo = movieInfo;
+                }
 
                 // Only do normal parsing if this is NOT a force download
                 if (!isForceDownload && parsedEpisodeInfo != null)
@@ -219,6 +231,11 @@ namespace NzbDrone.Core.Download.TrackedDownloads
                     }
                 }
 
+                if (trackedDownload.RemoteEpisode?.Series == null || trackedDownload.RemoteEpisode.Episodes.Empty())
+                {
+                    MatchMovie(trackedDownload);
+                }
+
                 // Calculate custom formats
                 if (trackedDownload.RemoteEpisode != null)
                 {
@@ -248,6 +265,39 @@ namespace NzbDrone.Core.Download.TrackedDownloads
 
             _cache.Set(trackedDownload.DownloadItem.DownloadId, trackedDownload);
             return trackedDownload;
+        }
+
+        private ParsedEpisodeInfo GetGrabbedMovieInfo(List<EpisodeHistory> historyItems, string title)
+        {
+            var episodeIds = historyItems.Where(h => h.EventType == EpisodeHistoryEventType.Grabbed)
+                                         .Select(h => h.EpisodeId)
+                                         .Distinct()
+                                         .ToList();
+
+            if (episodeIds.Count != 1)
+            {
+                return null;
+            }
+
+            var movie = _episodeService.GetEpisodes(episodeIds)?.FirstOrDefault(e => e.IsMovie);
+
+            return movie == null ? null : MovieRelease.CreateInfo(title, movie, _seriesService.GetSeries(movie.SeriesId));
+        }
+
+        // A download that was not grabbed by us, but is a movie of the library
+        private void MatchMovie(TrackedDownload trackedDownload)
+        {
+            var title = trackedDownload.DownloadItem.Title;
+            var library = _movieMatchService.GetLibrary();
+            var match = library == null || library.Empty() ? null : _movieMatchService.MatchRelease(title, library);
+
+            if (match == null)
+            {
+                return;
+            }
+
+            trackedDownload.RemoteEpisode = _parsingService.Map(MovieRelease.CreateInfo(title, match.Movie, match.Studio), 0);
+            _aggregationService.Augment(trackedDownload.RemoteEpisode);
         }
 
         public List<TrackedDownload> GetTrackedDownloads()
@@ -290,7 +340,8 @@ namespace NzbDrone.Core.Download.TrackedDownloads
             var existingSeries = trackedDownload.RemoteEpisode?.Series;
             var existingEpisodes = trackedDownload.RemoteEpisode?.Episodes;
 
-            var parsedEpisodeInfo = Parser.Parser.ParseTitle(trackedDownload.DownloadItem.Title);
+            var existingInfo = trackedDownload.RemoteEpisode?.ParsedEpisodeInfo;
+            var parsedEpisodeInfo = existingInfo?.MovieTpdbId != null ? existingInfo : Parser.Parser.ParseTitle(trackedDownload.DownloadItem.Title);
 
             trackedDownload.RemoteEpisode = parsedEpisodeInfo == null ? null : _parsingService.Map(parsedEpisodeInfo, 0);
 

@@ -7,6 +7,7 @@ using FluentValidation;
 using NLog;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.MetadataSource;
+using NzbDrone.Core.Movies;
 using NzbDrone.Core.Parser;
 using NzbDrone.Core.Profiles.Qualities;
 using NzbDrone.Core.RootFolders;
@@ -39,6 +40,9 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
         WatchFolderSiteAddResult TryAddSite(WatchFolder watchFolder, string filePath, IEnumerable<string> extraCandidates = null, bool dryRun = false);
 
         void StartScan();
+
+        /// <summary>Where the studio of a new movie goes: the same place as a new site.</summary>
+        AddMovieOptions GetMovieOptions(WatchFolder watchFolder);
     }
 
     /// <summary>
@@ -281,6 +285,15 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             var withoutYear = Regex.Replace(site.Title, @"\s*\(\d{4}\)\s*$", string.Empty);
 
             return withoutYear.CleanSeriesTitle() == cleanCandidate;
+        }
+
+        public AddMovieOptions GetMovieOptions(WatchFolder watchFolder)
+        {
+            return new AddMovieOptions
+            {
+                RootFolderPath = GetRootFolderPath(watchFolder),
+                QualityProfileId = GetQualityProfileId(watchFolder)
+            };
         }
 
         private string GetRootFolderPath(WatchFolder watchFolder)

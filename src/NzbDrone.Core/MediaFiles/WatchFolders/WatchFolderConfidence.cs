@@ -1,3 +1,5 @@
+using NzbDrone.Core.Movies;
+
 namespace NzbDrone.Core.MediaFiles.WatchFolders
 {
     /// <summary>
@@ -50,10 +52,12 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             {
                 case "ExternalId":
                 case "Hash":
+                case MovieMatch.ByHash:
                     return 100;
                 case "Parsed":
                     return 95;
                 case "DatePerformers":
+                case MovieMatch.ByTitle:
                     return 90;
                 case "Title":
                     return 85;

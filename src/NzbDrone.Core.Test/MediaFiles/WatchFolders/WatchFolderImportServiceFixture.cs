@@ -2,16 +2,19 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
 using FluentAssertions;
 using Moq;
 using NUnit.Framework;
 using NzbDrone.Core.Configuration;
 using NzbDrone.Core.Download;
+using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.EpisodeImport;
 using NzbDrone.Core.MediaFiles.MediaInfo;
 using NzbDrone.Core.MediaFiles.VideoHash;
 using NzbDrone.Core.MediaFiles.WatchFolders;
+using NzbDrone.Core.Movies;
 using NzbDrone.Core.Parser.Model;
 using NzbDrone.Core.Qualities;
 using NzbDrone.Core.Test.Framework;
@@ -575,6 +578,184 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
 
             _items.Single().Status.Should().Be(WatchFolderItemStatus.Failed);
             _items.Single().Reason.Should().Be("WatchFolderReasonHashLookupFailed");
+        }
+
+        private Episode GivenMovie(bool inLibrary, string matchedBy = MovieMatch.ByTitle)
+        {
+            var movie = new Episode { Id = 21, SeriesId = 5, TvdbId = 77, ItemType = EpisodeItemType.Movie, Title = "Foo Bar" };
+            var candidate = new MovieCandidate { Movie = inLibrary ? movie : null, Studio = inLibrary ? _series : null, Info = new MovieInfo { TpdbId = 77, Title = "Foo Bar", StudioTitle = "Site" } };
+
+            _watchFolder.ImportMovies = true;
+            Mocker.GetMock<IMovieMatchService>().Setup(s => s.MatchAnywhere(It.IsAny<string>())).Returns(new MovieMatch { Match = candidate, MatchedBy = matchedBy });
+            Mocker.GetMock<IMovieService>().Setup(s => s.AddMovie(It.IsAny<MovieInfo>(), It.IsAny<AddMovieOptions>())).Returns(movie);
+            Mocker.GetMock<ISeriesService>().Setup(s => s.GetSeries(5)).Returns(_series);
+
+            GivenDecision(true, matchedBy).Episodes = new List<Episode> { movie };
+
+            return movie;
+        }
+
+        private void VerifyMovieAdded(Times times)
+        {
+            Mocker.GetMock<IMovieService>().Verify(s => s.AddMovie(It.IsAny<MovieInfo>(), It.IsAny<AddMovieOptions>()), times);
+        }
+
+        [Test]
+        public void should_add_and_import_a_movie()
+        {
+            GivenFile("Foo.Bar.2011.mp4");
+            GivenNoMatch();
+            GivenMovie(false);
+
+            Scan();
+
+            _items.Single().Status.Should().Be(WatchFolderItemStatus.Imported);
+            _items.Single().EpisodeId.Should().Be(21);
+            _items.Single().MatchedBy.Should().Be(MovieMatch.ByTitle);
+            VerifyMovieAdded(Times.Once());
+            Mocker.GetMock<IMovieService>().Verify(s => s.SetMonitored(21, true), Times.Once());
+        }
+
+        [Test]
+        public void should_import_a_movie_that_is_in_the_library_without_adding_it()
+        {
+            GivenFile("Foo.Bar.2011.mp4");
+            GivenNoMatch();
+            GivenMovie(true);
+
+            Scan();
+
+            _items.Single().Status.Should().Be(WatchFolderItemStatus.Imported);
+            VerifyMovieAdded(Times.Never());
+            Mocker.GetMock<IMovieService>().Verify(s => s.SetMonitored(It.IsAny<int>(), It.IsAny<bool>()), Times.Never());
+        }
+
+        [Test]
+        public void should_not_look_for_movies_when_that_is_off()
+        {
+            GivenFile("Foo.Bar.2011.mp4");
+            GivenNoMatch();
+            GivenMovie(false);
+            _watchFolder.ImportMovies = false;
+
+            Scan();
+
+            _items.Single().Status.Should().Be(WatchFolderItemStatus.NoMatch);
+            Mocker.GetMock<IMovieMatchService>().Verify(s => s.MatchAnywhere(It.IsAny<string>()), Times.Never());
+        }
+
+        [Test]
+        public void should_not_look_for_a_movie_when_a_scene_matches()
+        {
+            GivenFile("Site/scene.mp4");
+            GivenMatch();
+            GivenMovie(false);
+            GivenDecision(true);
+
+            Scan();
+
+            _items.Single().EpisodeId.Should().Be(11);
+            Mocker.GetMock<IMovieMatchService>().Verify(s => s.MatchAnywhere(It.IsAny<string>()), Times.Never());
+        }
+
+        [Test]
+        public void should_only_preview_a_movie_in_dry_run()
+        {
+            GivenFile("Foo.Bar.2011.mp4");
+            GivenNoMatch();
+            GivenMovie(false);
+            _watchFolder.DryRun = true;
+
+            Scan();
+
+            _items.Single().Status.Should().Be(WatchFolderItemStatus.Preview);
+            _items.Single().Reason.Should().Be("WatchFolderReasonWouldAddMovie");
+            VerifyMovieAdded(Times.Never());
+            VerifyImported(Times.Never());
+        }
+
+        [Test]
+        public void should_ask_when_the_title_is_below_the_minimum_confidence()
+        {
+            GivenFile("Foo.Bar.2011.mp4");
+            GivenNoMatch();
+            GivenMovie(false);
+            _watchFolder.MinimumConfidence = 95;
+
+            Scan();
+
+            _items.Single().Status.Should().Be(WatchFolderItemStatus.NeedsReview);
+            VerifyMovieAdded(Times.Never());
+            VerifyImported(Times.Never());
+        }
+
+        [Test]
+        public void should_ask_when_it_is_unsure_which_movie_it_is()
+        {
+            GivenFile("Foo.Bar.2011.mp4");
+            GivenNoMatch();
+            var movie = GivenMovie(true);
+            Mocker.GetMock<IMovieMatchService>()
+                  .Setup(s => s.MatchAnywhere(It.IsAny<string>()))
+                  .Returns(new MovieMatch { Candidates = new List<MovieCandidate> { new MovieCandidate { Movie = movie, Studio = _series } } });
+
+            Scan();
+
+            _items.Single().Status.Should().Be(WatchFolderItemStatus.NeedsReview);
+            _items.Single().Reason.Should().Be("WatchFolderReasonMovieUnsure");
+            _items.Single().CandidateEpisodeIds.Should().Be("21");
+        }
+
+        [Test]
+        public void should_try_a_movie_when_the_site_has_no_such_scene()
+        {
+            GivenFile("Site/Foo.Bar.2011.mp4");
+            GivenMatch();
+            GivenMovie(true);
+            var movieDecision = new ImportDecision(new LocalEpisode { Episodes = new List<Episode> { new Episode { Id = 21, SeriesId = 5, ItemType = EpisodeItemType.Movie, Title = "Foo Bar" } } });
+            var sceneDecision = new ImportDecision(new LocalEpisode { Episodes = new List<Episode>() }, new ImportRejection(ImportRejectionReason.InvalidSeasonOrEpisode, "Invalid"));
+
+            Mocker.GetMock<IMakeImportDecision>()
+                  .SetupSequence(s => s.GetImportDecisions(It.IsAny<List<string>>(), It.IsAny<Series>(), null, null, true))
+                  .Returns(new List<ImportDecision> { sceneDecision })
+                  .Returns(new List<ImportDecision> { movieDecision });
+
+            Scan();
+
+            _items.Single().Status.Should().Be(WatchFolderItemStatus.Imported);
+            _items.Single().EpisodeId.Should().Be(21);
+        }
+
+        [Test]
+        public void should_report_that_a_movie_could_not_be_added()
+        {
+            GivenFile("Foo.Bar.2011.mp4");
+            GivenNoMatch();
+            GivenMovie(false);
+            Mocker.GetMock<IMovieService>()
+                  .Setup(s => s.AddMovie(It.IsAny<MovieInfo>(), It.IsAny<AddMovieOptions>()))
+                  .Throws(new NzbDroneClientException(HttpStatusCode.BadRequest, "no root folder"));
+
+            Scan();
+
+            _items.Single().Status.Should().Be(WatchFolderItemStatus.Failed);
+            _items.Single().Message.Should().Contain("no root folder");
+            VerifyImported(Times.Never());
+            ExceptionVerification.IgnoreWarns();
+        }
+
+        [Test]
+        public void should_report_that_the_movie_lookup_failed()
+        {
+            GivenFile("Foo.Bar.2011.mp4");
+            GivenNoMatch();
+            _watchFolder.ImportMovies = true;
+            Mocker.GetMock<IMovieMatchService>().Setup(s => s.MatchAnywhere(It.IsAny<string>())).Returns(new MovieMatch { LookupError = "status 429" });
+
+            Scan();
+
+            _items.Single().Status.Should().Be(WatchFolderItemStatus.Failed);
+            _items.Single().Reason.Should().Be("WatchFolderReasonMovieLookupFailed");
         }
     }
 }

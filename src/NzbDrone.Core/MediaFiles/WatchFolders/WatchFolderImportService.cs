@@ -2,14 +2,17 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using FluentValidation;
 using NLog;
 using NzbDrone.Common.Disk;
 using NzbDrone.Common.EnvironmentInfo;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.Configuration;
+using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.MediaFiles.EpisodeImport;
 using NzbDrone.Core.MediaFiles.VideoHash;
 using NzbDrone.Core.Messaging.Commands;
+using NzbDrone.Core.Movies;
 using NzbDrone.Core.Parser;
 using NzbDrone.Core.Parser.Model;
 using NzbDrone.Core.Tv;
@@ -47,6 +50,9 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
         private readonly IImportApprovedEpisodes _importApprovedEpisodes;
         private readonly IEpisodeService _episodeService;
         private readonly IVideoHashService _videoHashService;
+        private readonly IMovieMatchService _movieMatchService;
+        private readonly IMovieService _movieService;
+        private readonly ISeriesService _seriesService;
         private readonly IConfigService _configService;
         private readonly IDiskScanService _diskScanService;
         private readonly IDiskProvider _diskProvider;
@@ -61,6 +67,9 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
                                         IImportApprovedEpisodes importApprovedEpisodes,
                                         IEpisodeService episodeService,
                                         IVideoHashService videoHashService,
+                                        IMovieMatchService movieMatchService,
+                                        IMovieService movieService,
+                                        ISeriesService seriesService,
                                         IConfigService configService,
                                         IDiskScanService diskScanService,
                                         IDiskProvider diskProvider,
@@ -75,6 +84,9 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             _importApprovedEpisodes = importApprovedEpisodes;
             _episodeService = episodeService;
             _videoHashService = videoHashService;
+            _movieMatchService = movieMatchService;
+            _movieService = movieService;
+            _seriesService = seriesService;
             _configService = configService;
             _diskScanService = diskScanService;
             _diskProvider = diskProvider;
@@ -281,6 +293,19 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
                 var match = _seriesResolver.Resolve(watchFolder, file);
 
                 WatchFolderSiteAddResult siteProblem = null;
+                MovieMatch movieMatch = null;
+
+                if (match.Series == null && watchFolder.ImportMovies)
+                {
+                    // No site or scene of the library fits. Look for a movie before a site is added,
+                    // otherwise every movie file would first add its studio with all of its scenes.
+                    movieMatch = FindInLibrary(file, size) == null ? _movieMatchService.MatchAnywhere(file) : null;
+
+                    if (movieMatch?.Match != null)
+                    {
+                        return ImportMovie(watchFolder, file, item, size, lastWrite, now, movieMatch);
+                    }
+                }
 
                 if (match.Series == null && watchFolder.AutoAddSites)
                 {
@@ -316,7 +341,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
 
                 if (match.Series == null)
                 {
-                    return RecordNoSite(item, watchFolder, file, size, lastWrite, now, match, siteProblem);
+                    return RecordNoSite(item, watchFolder, file, size, lastWrite, now, match, siteProblem, movieMatch);
                 }
 
                 if (match.Series.LastInfoSync == null && match.Series.Added > now - NewSiteRefreshWait)
@@ -329,9 +354,13 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
                     return waiting;
                 }
 
-                var record = Evaluate(watchFolder, file, item, size, lastWrite, now, match);
-                record.SeriesId = match.Series.Id;
-                record.MatchedBy = match.MatchedBy;
+                var record = Evaluate(watchFolder, file, item, size, lastWrite, now, match, movieMatch);
+
+                if (record.MatchedBy == null)
+                {
+                    record.SeriesId = match.Series.Id;
+                    record.MatchedBy = match.MatchedBy;
+                }
 
                 return record;
             }
@@ -347,11 +376,16 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             }
         }
 
-        private WatchFolderItem RecordNoSite(WatchFolderItem item, WatchFolder watchFolder, string file, long size, DateTime lastWrite, DateTime now, WatchFolderMatch match, WatchFolderSiteAddResult siteProblem)
+        private WatchFolderItem RecordNoSite(WatchFolderItem item, WatchFolder watchFolder, string file, long size, DateTime lastWrite, DateTime now, WatchFolderMatch match, WatchFolderSiteAddResult siteProblem, MovieMatch movieMatch)
         {
             if (FindInLibrary(file, size) is { } known)
             {
                 return Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.InLibrary, "WatchFolderReasonSameVideo", known.RelativePath);
+            }
+
+            if (RecordUnsureMovie(item, watchFolder, file, size, lastWrite, now, movieMatch) is { } movieRecord)
+            {
+                return movieRecord;
             }
 
             if (siteProblem?.Problem == "WatchFolderReasonSiteLimit")
@@ -375,7 +409,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             return Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.NoMatch, "WatchFolderReasonNoSiteMatch", string.Join("\n", match.Tried));
         }
 
-        private WatchFolderItem Evaluate(WatchFolder watchFolder, string file, WatchFolderItem item, long size, DateTime lastWrite, DateTime now, WatchFolderMatch match)
+        private WatchFolderItem Evaluate(WatchFolder watchFolder, string file, WatchFolderItem item, long size, DateTime lastWrite, DateTime now, WatchFolderMatch match, MovieMatch movieMatch)
         {
             var decision = _importDecisionMaker.GetImportDecisions(new List<string> { file }, match.Series, null, null, true).FirstOrDefault();
 
@@ -387,6 +421,19 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             var localEpisode = decision.LocalEpisode;
             var episodes = localEpisode.Episodes ?? new List<Episode>();
             var confidence = WatchFolderConfidence.Score(match.MatchedBy, localEpisode.EpisodeMatchedBy);
+
+            if (!decision.Approved && !episodes.Any() && decision.Rejections.Any(r => r.Reason == ImportRejectionReason.InvalidSeasonOrEpisode))
+            {
+                return RecordUnknownScene(item, watchFolder, file, size, lastWrite, now, match, localEpisode, movieMatch);
+            }
+
+            return ImportDecided(watchFolder, file, item, size, lastWrite, now, decision, match.Series, confidence);
+        }
+
+        private WatchFolderItem ImportDecided(WatchFolder watchFolder, string file, WatchFolderItem item, long size, DateTime lastWrite, DateTime now, ImportDecision decision, Series series, int confidence)
+        {
+            var localEpisode = decision.LocalEpisode;
+            var episodes = localEpisode.Episodes ?? new List<Episode>();
             var keepsBetterVersion = false;
 
             if (!decision.Approved && episodes.Any() && IsBetterVersion(decision))
@@ -398,11 +445,6 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
 
             if (!decision.Approved)
             {
-                if (!episodes.Any() && decision.Rejections.Any(r => r.Reason == ImportRejectionReason.InvalidSeasonOrEpisode))
-                {
-                    return RecordUnknownScene(item, watchFolder, file, size, lastWrite, now, match, localEpisode);
-                }
-
                 var explanation = WatchFolderRejection.Explain(decision);
                 var rejected = Record(item, watchFolder, file, size, lastWrite, now, explanation.Status, explanation.Reason, explanation.Detail);
                 rejected.EpisodeId = episodes.FirstOrDefault()?.Id;
@@ -416,7 +458,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             if (WatchFolderConfidence.IsUncertainScene(localEpisode.EpisodeMatchedBy) && episodes.Any(e => e.EpisodeFileId > 0))
             {
                 // Importing would delete the file the library has now, so a likely match is not enough
-                var replace = Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.NeedsReview, "WatchFolderReasonReplaceUnsure", $"{match.Series.Title} - {sceneTitle}");
+                var replace = Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.NeedsReview, "WatchFolderReasonReplaceUnsure", $"{series.Title} - {sceneTitle}");
                 replace.Confidence = confidence;
                 replace.EpisodeId = episodes.First().Id;
 
@@ -425,7 +467,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
 
             if (confidence < watchFolder.MinimumConfidence)
             {
-                var review = Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.NeedsReview, "WatchFolderReasonLowConfidence", $"{match.Series.Title} - {sceneTitle}");
+                var review = Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.NeedsReview, "WatchFolderReasonLowConfidence", $"{series.Title} - {sceneTitle}");
                 review.Confidence = confidence;
                 review.EpisodeId = episodes.FirstOrDefault()?.Id;
                 review.CandidateEpisodeIds = JoinIds(episodes.Concat(localEpisode.CandidateEpisodes ?? new List<Episode>()));
@@ -435,7 +477,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
 
             if (watchFolder.DryRun)
             {
-                var preview = Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Preview, keepsBetterVersion ? "WatchFolderReasonWouldReplace" : "WatchFolderReasonWouldImport", $"{match.Series.Title} - {sceneTitle}");
+                var preview = Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Preview, keepsBetterVersion ? "WatchFolderReasonWouldReplace" : "WatchFolderReasonWouldImport", $"{series.Title} - {sceneTitle}");
                 preview.Confidence = confidence;
                 preview.EpisodeId = episodes.FirstOrDefault()?.Id;
 
@@ -453,7 +495,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
                 return Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Failed, "WatchFolderReasonMoveFailed", errors.Any() ? string.Join("; ", errors) : null);
             }
 
-            var record = Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Imported, keepsBetterVersion ? "WatchFolderReasonReplaced" : "WatchFolderReasonImported", $"{match.Series.Title} - {sceneTitle}");
+            var record = Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Imported, keepsBetterVersion ? "WatchFolderReasonReplaced" : "WatchFolderReasonImported", $"{series.Title} - {sceneTitle}");
             record.Confidence = confidence;
             record.EpisodeId = episodes.FirstOrDefault()?.Id;
 
@@ -474,11 +516,21 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
         }
 
         // The site is known, the scene is not: say why, and offer the scenes it could be
-        private WatchFolderItem RecordUnknownScene(WatchFolderItem item, WatchFolder watchFolder, string file, long size, DateTime lastWrite, DateTime now, WatchFolderMatch match, LocalEpisode localEpisode)
+        private WatchFolderItem RecordUnknownScene(WatchFolderItem item, WatchFolder watchFolder, string file, long size, DateTime lastWrite, DateTime now, WatchFolderMatch match, LocalEpisode localEpisode, MovieMatch movieMatch)
         {
             if (FindInLibrary(file, size) is { } known)
             {
                 return Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.InLibrary, "WatchFolderReasonSameVideo", known.RelativePath);
+            }
+
+            if (watchFolder.ImportMovies)
+            {
+                movieMatch ??= _movieMatchService.MatchAnywhere(file);
+
+                if (movieMatch?.Match != null)
+                {
+                    return ImportMovie(watchFolder, file, item, size, lastWrite, now, movieMatch);
+                }
             }
 
             var runTime = localEpisode.MediaInfo?.RunTime;
@@ -495,10 +547,15 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
                 return pick;
             }
 
-            var scenes = _episodeService.GetEpisodeBySeries(match.Series.Id) ?? new List<Episode>();
+            var scenes = _episodeService.GetEpisodeBySeries(match.Series.Id).Scenes();
 
             if (!scenes.Any())
             {
+                if (RecordUnsureMovie(item, watchFolder, file, size, lastWrite, now, movieMatch) is { } movieRecord)
+                {
+                    return movieRecord;
+                }
+
                 return Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Rejected, "WatchFolderReasonSiteHasNoScenes", match.Series.Title);
             }
 
@@ -507,12 +564,115 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             if (suggestions.Any())
             {
                 var review = Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.NeedsReview, "WatchFolderReasonClosestScenes", videoLength);
-                review.CandidateEpisodeIds = JoinIds(suggestions);
+                review.CandidateEpisodeIds = JoinIds(MoviesInLibrary(movieMatch).Concat(suggestions));
 
                 return review;
             }
 
+            if (RecordUnsureMovie(item, watchFolder, file, size, lastWrite, now, movieMatch) is { } unsureMovie)
+            {
+                return unsureMovie;
+            }
+
             return Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Rejected, "WatchFolderReasonSceneNotFound", $"{match.Series.Title} ({scenes.Count} scenes)");
+        }
+
+        private WatchFolderItem ImportMovie(WatchFolder watchFolder, string file, WatchFolderItem item, long size, DateTime lastWrite, DateTime now, MovieMatch movieMatch)
+        {
+            var candidate = movieMatch.Match;
+            var movie = candidate.Movie;
+            var isNew = movie == null;
+            var confidence = WatchFolderConfidence.SceneScore(movieMatch.MatchedBy);
+
+            if (isNew)
+            {
+                if (confidence < watchFolder.MinimumConfidence)
+                {
+                    return RecordMovie(Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.NeedsReview, "WatchFolderReasonMovieUnsure", candidate.ToString()), null, movieMatch, confidence);
+                }
+
+                if (watchFolder.DryRun)
+                {
+                    return RecordMovie(Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Preview, "WatchFolderReasonWouldAddMovie", candidate.ToString()), null, movieMatch, confidence);
+                }
+
+                try
+                {
+                    // Monitored once the file is in, so a file that is refused doesn't start a download of the movie
+                    movie = _movieService.AddMovie(candidate.Info, _siteAdder.GetMovieOptions(watchFolder));
+                }
+                catch (Exception ex) when (ex is NzbDroneClientException || ex is ValidationException)
+                {
+                    _logger.Warn("Auto import: movie {0} could not be added: {1}", candidate, ex.Message);
+
+                    return RecordMovie(Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Failed, "WatchFolderReasonMovieAddFailed", $"{candidate}: {ex.Message}"), null, movieMatch, confidence);
+                }
+            }
+
+            var studio = _seriesService.GetSeries(movie.SeriesId);
+            var decision = _importDecisionMaker.GetImportDecisions(new List<string> { file }, studio, null, null, true).FirstOrDefault();
+
+            if (decision == null)
+            {
+                return RecordMovie(Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.InLibrary, "WatchFolderReasonKnownFile", null), movie, movieMatch, confidence);
+            }
+
+            var localEpisode = decision.LocalEpisode;
+
+            if (localEpisode.Episodes == null || localEpisode.Episodes.Count != 1 || localEpisode.Episodes[0].Id != movie.Id)
+            {
+                // Found by its hash or folder: quality and media info are right, only the movie still has to be filled in
+                localEpisode.Series = studio;
+                localEpisode.Episodes = new List<Episode> { movie };
+                localEpisode.FileEpisodeInfo ??= MovieRelease.CreateInfo(Path.GetFileNameWithoutExtension(file), movie, studio);
+                localEpisode.EpisodeMatchedBy = movieMatch.MatchedBy;
+                decision = _importDecisionMaker.GetDecision(localEpisode, null);
+            }
+
+            var record = RecordMovie(ImportDecided(watchFolder, file, item, size, lastWrite, now, decision, studio, confidence), movie, movieMatch, confidence);
+
+            if (isNew && record.Status == WatchFolderItemStatus.Imported)
+            {
+                _movieService.SetMonitored(movie.Id, true);
+            }
+
+            return record;
+        }
+
+        private static WatchFolderItem RecordMovie(WatchFolderItem record, Episode movie, MovieMatch movieMatch, int confidence)
+        {
+            record.SeriesId = movie?.SeriesId;
+            record.EpisodeId = movie?.Id;
+            record.MatchedBy = movieMatch.MatchedBy;
+            record.Confidence = confidence;
+
+            return record;
+        }
+
+        private static List<Episode> MoviesInLibrary(MovieMatch movieMatch)
+        {
+            return movieMatch?.Candidates.Where(c => c.Movie != null).Select(c => c.Movie).ToList() ?? new List<Episode>();
+        }
+
+        // It looks like a movie, but which one is not certain
+        private WatchFolderItem RecordUnsureMovie(WatchFolderItem item, WatchFolder watchFolder, string file, long size, DateTime lastWrite, DateTime now, MovieMatch movieMatch)
+        {
+            if (movieMatch == null)
+            {
+                return null;
+            }
+
+            if (movieMatch.Candidates.Any())
+            {
+                var review = Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.NeedsReview, "WatchFolderReasonMovieUnsure", string.Join("\n", movieMatch.Candidates));
+                review.CandidateEpisodeIds = JoinIds(MoviesInLibrary(movieMatch));
+
+                return review;
+            }
+
+            return movieMatch.LookupError == null
+                ? null
+                : Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Failed, "WatchFolderReasonMovieLookupFailed", movieMatch.LookupError);
         }
 
         public static bool IsBetterVersion(ImportDecision decision)

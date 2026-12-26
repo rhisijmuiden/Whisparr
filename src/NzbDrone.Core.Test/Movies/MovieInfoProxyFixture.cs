@@ -1,0 +1,127 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using FluentAssertions;
+using Moq;
+using Newtonsoft.Json.Linq;
+using NUnit.Framework;
+using NzbDrone.Core.Configuration;
+using NzbDrone.Core.Exceptions;
+using NzbDrone.Core.MediaCover;
+using NzbDrone.Core.MetadataSource.Tpdb;
+using NzbDrone.Core.Movies;
+using NzbDrone.Core.Test.Framework;
+
+namespace NzbDrone.Core.Test.Movies
+{
+    [TestFixture]
+    public class MovieInfoProxyFixture : CoreTest<MovieInfoProxy>
+    {
+        // Shaped like an answer of ThePornDB
+        private const string Movie = @"{
+            ""id"": ""3f1b6a0e-6b0e-4f1c-9f53-0a2f1f1d2c3b"", ""_id"": 1234, ""title"": ""Foo Bar 2"", ""type"": ""Movie"", ""slug"": ""foo-bar-2"",
+            ""description"": ""About foo"", ""site_id"": 55, ""date"": ""2011-05-04"", ""url"": ""https://example.org/foo"",
+            ""image"": ""https://example.org/image.jpg"", ""back_image"": ""https://example.org/back.jpg"", ""poster"": ""https://example.org/poster.jpg"",
+            ""duration"": 7230, ""sku"": null,
+            ""posters"": { ""full"": ""https://example.org/full.jpg"", ""large"": ""https://example.org/large.jpg"" },
+            ""background"": { ""full"": ""https://example.org/bg-full.jpg"", ""large"": ""https://example.org/bg-large.jpg"" },
+            ""performers"": [
+                { ""id"": ""a"", ""_id"": 7, ""name"": ""Jane D"", ""image"": ""https://example.org/jane.jpg"", ""parent"": { ""id"": ""b"", ""_id"": 8, ""name"": ""Jane Doe"", ""image"": ""https://example.org/doe.jpg"" } },
+                { ""id"": ""c"", ""_id"": 9, ""name"": ""Mary Roe"", ""image"": null, ""face"": ""https://example.org/mary.jpg"", ""parent"": null }
+            ],
+            ""site"": { ""uuid"": ""d"", ""id"": 55, ""name"": ""Studio Name (Network)"", ""short_name"": ""studioname"" }
+        }";
+
+        [SetUp]
+        public void Setup()
+        {
+            Mocker.GetMock<IConfigService>().SetupGet(s => s.TpdbApiKey).Returns("key");
+        }
+
+        private void GivenItem(string json)
+        {
+            Mocker.GetMock<ITpdbApiClient>().Setup(s => s.GetItem("movies", "1234")).Returns(json == null ? null : JObject.Parse(json));
+        }
+
+        [Test]
+        public void should_read_a_movie()
+        {
+            GivenItem(Movie);
+
+            var movie = Subject.GetMovie(1234);
+
+            movie.TpdbId.Should().Be(1234);
+            movie.Title.Should().Be("Foo Bar 2");
+            movie.Overview.Should().Be("About foo");
+            movie.ReleaseDate.Should().Be(new DateTime(2011, 5, 4, 0, 0, 0, DateTimeKind.Utc));
+            movie.Year.Should().Be(2011);
+            movie.Runtime.Should().Be(120);
+            movie.StudioTpdbId.Should().Be(55);
+            movie.StudioTitle.Should().Be("Studio Name");
+            movie.Performers.Select(p => p.Name).Should().Equal("Jane Doe", "Mary Roe");
+            movie.Performers[1].Images.Single().RemoteUrl.Should().Be("https://example.org/mary.jpg");
+            movie.Images.Single(i => i.CoverType == MediaCoverTypes.Poster).RemoteUrl.Should().Be("https://example.org/large.jpg");
+            movie.Images.Single(i => i.CoverType == MediaCoverTypes.Screenshot).RemoteUrl.Should().Be("https://example.org/bg-large.jpg");
+        }
+
+        [TestCase(null, 0)]
+        [TestCase(0, 0)]
+        [TestCase(1, 0)]
+        [TestCase(59, 0)]
+        [TestCase(60, 1)]
+        [TestCase(5400, 90)]
+        public void should_treat_lengths_below_a_minute_as_unknown(int? seconds, int minutes)
+        {
+            MovieInfoProxy.ToMinutes(seconds).Should().Be(minutes);
+        }
+
+        [Test]
+        public void should_survive_missing_and_odd_fields()
+        {
+            GivenItem(@"{ ""_id"": ""1234"", ""title"": "" Foo "", ""date"": ""0000-00-00"", ""duration"": ""x"", ""performers"": [null, ""text"", {}], ""site"": null, ""posters"": [], ""background"": ""x"" }");
+
+            var movie = Subject.GetMovie(1234);
+
+            movie.Title.Should().Be("Foo");
+            movie.ReleaseDate.Should().BeNull();
+            movie.Runtime.Should().Be(0);
+            movie.StudioTpdbId.Should().Be(0);
+            movie.Performers.Should().BeEmpty();
+            movie.Images.Should().BeEmpty();
+        }
+
+        [Test]
+        public void should_return_nothing_for_an_unknown_movie()
+        {
+            GivenItem(null);
+
+            Subject.GetMovie(1234).Should().BeNull();
+        }
+
+        [Test]
+        public void should_ask_with_the_right_parameters()
+        {
+            var queries = new List<string>();
+
+            Mocker.GetMock<ITpdbApiClient>()
+                  .Setup(s => s.GetPage("movies", It.IsAny<IDictionary<string, string>>(), 1, It.Is<int>(p => p <= 25)))
+                  .Callback<string, IDictionary<string, string>, int, int>((r, q, p, n) => queries.Add(string.Join("&", q.Select(x => $"{x.Key}={x.Value}"))))
+                  .Returns(new TpdbPage { Data = new List<JObject> { JObject.Parse(Movie), JObject.Parse(@"{ ""title"": ""No id"" }"), JObject.Parse(Movie) } });
+
+            Subject.Search("foo").Should().ContainSingle();
+            Subject.Parse("Foo 2011").Should().ContainSingle();
+            Subject.FindByOsHash("abc").Should().ContainSingle();
+
+            queries.Should().Equal("q=foo", "parse=Foo 2011", "hash=abc&hashType=OSHASH");
+        }
+
+        [Test]
+        public void should_say_that_a_key_is_needed()
+        {
+            Mocker.GetMock<IConfigService>().SetupGet(s => s.TpdbApiKey).Returns(string.Empty);
+
+            Subject.HasApiKey.Should().BeFalse();
+            Assert.Throws<NzbDroneClientException>(() => Subject.Search("foo")).Message.Should().Contain("API key");
+        }
+    }
+}
