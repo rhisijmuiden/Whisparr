@@ -42,6 +42,7 @@ interface EpisodeRowProps {
   runtime?: number;
   finaleType?: string;
   title: string;
+  itemType?: string;
   isSaving?: boolean;
   unverifiedSceneNumbering?: boolean;
   // episodeFilePath?: string;
@@ -70,6 +71,7 @@ function EpisodeRow({
   runtime,
   finaleType,
   title,
+  itemType,
   isSaving,
   // episodeFilePath,
   // episodeFileRelativePath,
@@ -123,6 +125,7 @@ function EpisodeRow({
                 episodeId={id}
                 seriesId={seriesId}
                 episodeTitle={title}
+                itemType={itemType}
                 episodeEntity="episodes"
                 finaleType={finaleType}
                 showOpenSeriesButton={false}

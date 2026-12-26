@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using NLog;
 using NzbDrone.Core.MediaFiles.MediaInfo;
 using NzbDrone.Core.Parser.Model;
@@ -68,6 +69,17 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport
                 return DetectSampleResult.Indeterminate;
             }
 
+            if (localEpisode.Episodes.Any() && localEpisode.Episodes.All(e => e.IsMovie))
+            {
+                // A single scene or a long trailer of the movie is not the movie
+                var movieRuntime = localEpisode.Episodes.Sum(e => e.Runtime);
+
+                if (movieRuntime > 0)
+                {
+                    return IsShorterThan(localEpisode.Path, localEpisode.MediaInfo.RunTime, movieRuntime * 60 / 2);
+                }
+            }
+
             if (runtime == 0)
             {
                 _logger.Debug("Series runtime is 0, defaulting runtime to 45 minutes");
@@ -104,8 +116,11 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport
 
         private DetectSampleResult IsSample(string path, TimeSpan fileRuntime, int expectedRuntime)
         {
-            var minimumRuntime = GetMinimumAllowedRuntime(expectedRuntime);
+            return IsShorterThan(path, fileRuntime, GetMinimumAllowedRuntime(expectedRuntime));
+        }
 
+        private DetectSampleResult IsShorterThan(string path, TimeSpan fileRuntime, int minimumRuntime)
+        {
             if (fileRuntime.TotalMinutes.Equals(0))
             {
                 _logger.Error("[{0}] has a runtime of 0, is it a valid video file?", path);

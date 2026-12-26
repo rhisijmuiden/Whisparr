@@ -5,15 +5,7 @@ import AppState from 'App/State/AppState';
 import FilterModal, { FilterModalProps } from 'Components/Filter/FilterModal';
 import Series from 'Series/Series';
 import { setSeriesFilter } from 'Store/Actions/seriesIndexActions';
-
-function createSeriesSelector() {
-  return createSelector(
-    (state: AppState) => state.series.items,
-    (series) => {
-      return series;
-    }
-  );
-}
+import createAllSitesSelector from 'Store/Selectors/createAllSitesSelector';
 
 function createFilterBuilderPropsSelector() {
   return createSelector(
@@ -29,7 +21,7 @@ type SeriesIndexFilterModalProps = FilterModalProps<Series>;
 export default function SeriesIndexFilterModal(
   props: SeriesIndexFilterModalProps
 ) {
-  const sectionItems = useSelector(createSeriesSelector());
+  const sectionItems = useSelector(createAllSitesSelector());
   const filterBuilderProps = useSelector(createFilterBuilderPropsSelector());
 
   const dispatch = useDispatch();

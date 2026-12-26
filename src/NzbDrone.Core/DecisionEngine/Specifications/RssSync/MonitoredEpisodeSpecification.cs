@@ -24,7 +24,8 @@ namespace NzbDrone.Core.DecisionEngine.Specifications.RssSync
                 return DownloadSpecDecision.Accept();
             }
 
-            if (!subject.Series.Monitored)
+            // A movie is monitored on its own, its studio can be in the library for that movie only
+            if (!subject.Series.Monitored && !(subject.Episodes.Any() && subject.Episodes.All(e => e.IsMovie)))
             {
                 _logger.Debug("{0} is present in the DB but not tracked. Rejecting", subject.Series);
                 return DownloadSpecDecision.Reject(DownloadRejectionReason.SeriesNotMonitored, "Series is not monitored");

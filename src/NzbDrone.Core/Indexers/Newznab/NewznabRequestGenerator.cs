@@ -12,6 +12,8 @@ namespace NzbDrone.Core.Indexers.Newznab
 {
     public class NewznabRequestGenerator : IIndexerRequestGenerator
     {
+        private const int MaxMoviePages = 5;
+
         private readonly Logger _logger;
         private readonly INewznabCapabilitiesProvider _capabilitiesProvider;
 
@@ -206,6 +208,27 @@ namespace NzbDrone.Core.Indexers.Newznab
             foreach (var term in searchCriteria.GetSearchTerms())
             {
                 pageableRequests.Add(GetPagedRequests(MaxPages,
+                    Settings.Categories,
+                    "search",
+                    $"&q={NewsnabifyTitle(term)}"));
+            }
+
+            return pageableRequests;
+        }
+
+        public virtual IndexerPageableRequestChain GetSearchRequests(MovieSearchCriteria searchCriteria)
+        {
+            var pageableRequests = new IndexerPageableRequestChain();
+
+            if (!SupportsSearch)
+            {
+                return pageableRequests;
+            }
+
+            foreach (var term in searchCriteria.GetSearchTerms())
+            {
+                // A short title alone matches a lot, the first pages are enough
+                pageableRequests.Add(GetPagedRequests(Math.Min(MaxPages, MaxMoviePages),
                     Settings.Categories,
                     "search",
                     $"&q={NewsnabifyTitle(term)}"));

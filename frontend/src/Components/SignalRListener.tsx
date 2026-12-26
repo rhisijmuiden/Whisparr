@@ -4,11 +4,14 @@ import {
   LogLevel,
 } from '@microsoft/signalr';
 import { useQueryClient } from '@tanstack/react-query';
+import { debounce } from 'lodash';
 import { useEffect, useRef } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import ModelBase from 'App/ModelBase';
 import AppState from 'App/State/AppState';
 import Command from 'Commands/Command';
+import Episode from 'Episode/Episode';
+import { MOVIES_PATH } from 'Movies/useMovies';
 import { setAppValue, setVersion } from 'Store/Actions/appActions';
 import { removeItem, update, updateItem } from 'Store/Actions/baseActions';
 import {
@@ -49,6 +52,13 @@ function SignalRListener() {
   }, [isQueuePopulated]);
 
   const connection = useRef<HubConnection | null>(null);
+
+  // A refresh or import sends a message for every item, one reload is enough
+  const reloadMovies = useRef(
+    debounce(() => {
+      queryClient.invalidateQueries({ queryKey: [MOVIES_PATH] });
+    }, 1000)
+  );
 
   const handleStartFail = useRef((error: unknown) => {
     console.error('[signalR] failed to connect');
@@ -153,7 +163,16 @@ function SignalRListener() {
       return;
     }
 
+    if (name === 'movie') {
+      reloadMovies.current();
+      return;
+    }
+
     if (name === 'episode') {
+      if ((body.resource as Partial<Episode>)?.itemType === 'movie') {
+        reloadMovies.current();
+      }
+
       if (body.action === 'updated') {
         dispatch(
           updateItem({
@@ -169,6 +188,8 @@ function SignalRListener() {
 
     if (name === 'episodefile') {
       const section = 'episodeFiles';
+
+      reloadMovies.current();
 
       if (body.action === 'updated') {
         dispatch(updateItem({ section, ...body.resource }));

@@ -1,3 +1,4 @@
+using System.Linq;
 using NLog;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.Parser.Model;
@@ -39,6 +40,13 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
             foreach (var episode in subject.Episodes)
             {
                 runtime += episode.Runtime > 0 ? episode.Runtime : seriesRuntime;
+            }
+
+            // ThePornDB often doesn't know the length of a movie, and the length of a scene of the studio says nothing about it
+            if (subject.Episodes.Any(e => e.IsMovie && e.Runtime == 0))
+            {
+                _logger.Debug("Runtime of the movie is unknown, skipping size check");
+                return DownloadSpecDecision.Accept();
             }
 
             // Reject if the run time is 0

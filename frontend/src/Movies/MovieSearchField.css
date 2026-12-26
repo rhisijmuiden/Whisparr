@@ -1,0 +1,50 @@
+.container {
+  position: relative;
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.icon {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  color: var(--helpTextColor);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.input {
+  composes: input from '~Components/Form/Input.css';
+
+  padding: 0 44px 0 40px;
+  height: 42px;
+  border-radius: var(--radiusMedium);
+  text-overflow: ellipsis;
+  font-size: 15px;
+}
+
+.input::placeholder {
+  color: var(--helpTextColor);
+  opacity: 1;
+}
+
+.clear {
+  composes: link from '~Components/Link/Link.css';
+
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radiusSmall);
+  color: var(--helpTextColor);
+  text-align: center;
+}
+
+.clear:hover {
+  color: var(--iconButtonHoverColor);
+}
+
+.clear:focus-visible {
+  box-shadow: var(--focusRing);
+}

@@ -144,7 +144,20 @@ namespace NzbDrone.Core.Parser
                 ParsedEpisodeInfo = parsedEpisodeInfo
             };
 
-            if (series == null)
+            if (parsedEpisodeInfo.MovieTpdbId.HasValue)
+            {
+                // Already matched to a movie, its name says nothing about a site or a scene
+                var movie = searchCriteria?.Episodes?.FirstOrDefault(e => e.IsMovie && e.TvdbId == parsedEpisodeInfo.MovieTpdbId.Value) ??
+                            _episodeService.FindMovie(parsedEpisodeInfo.MovieTpdbId.Value);
+
+                if (movie != null && (series == null || series.Id == movie.SeriesId))
+                {
+                    remoteEpisode.Series = series ?? (searchCriteria?.Series?.Id == movie.SeriesId ? searchCriteria.Series : _seriesService.GetSeries(movie.SeriesId));
+                    remoteEpisode.SeriesMatchType = SeriesMatchType.Title;
+                    remoteEpisode.Episodes = new List<Episode> { movie };
+                }
+            }
+            else if (series == null)
             {
                 var seriesMatch = FindSeries(parsedEpisodeInfo, tvdbId, searchCriteria);
 
@@ -155,7 +168,7 @@ namespace NzbDrone.Core.Parser
                 }
             }
 
-            if (series != null)
+            if (series != null && !parsedEpisodeInfo.MovieTpdbId.HasValue)
             {
                 remoteEpisode.Series = series;
 
@@ -377,7 +390,7 @@ namespace NzbDrone.Core.Parser
             if (searchCriteria != null)
             {
                 episodeInfo = searchCriteria.Episodes.SingleOrDefault(
-                    e => e.AirDate == airDate);
+                    e => !e.IsMovie && e.AirDate == airDate);
             }
 
             if (episodeInfo == null)
@@ -389,7 +402,7 @@ namespace NzbDrone.Core.Parser
                 // Check if there are multiple episodes for this date in the database to determine if validation is needed
                 // This avoids unnecessary validation calls for single-episode dates
                 var allEpisodesForDate = _episodeService.GetEpisodeBySeries(series.Id)
-                    .Where(e => e.AirDate == airDate).ToList();
+                    .Where(e => !e.IsMovie && e.AirDate == airDate).ToList();
 
                 // For single-episode dates, trust the search criteria episode without additional validation
                 if (allEpisodesForDate.Count <= 1)

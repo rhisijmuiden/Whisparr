@@ -1,0 +1,53 @@
+.movie {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 18px;
+
+  margin-bottom: 26px;
+}
+
+.about {
+  min-width: 0;
+}
+
+.title {
+  letter-spacing: -0.015em;
+  font-weight: 600;
+  font-size: 19px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+
+  margin-top: 4px;
+  color: var(--helpTextColor);
+}
+
+.studio {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: 10px;
+
+  padding: 12px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radiusMedium);
+  background-color: var(--surface3);
+  line-height: 1.45;
+}
+
+.path {
+  margin-top: 2px;
+  color: var(--helpTextColor);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  margin: 12px 0 0;
+  color: var(--helpTextColor);
+  line-height: 1.5;
+}

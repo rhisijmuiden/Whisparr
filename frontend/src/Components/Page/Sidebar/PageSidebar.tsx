@@ -73,6 +73,18 @@ const LINKS: SidebarItem[] = [
   },
 
   {
+    iconName: icons.MOVIES,
+    title: () => translate('Movies'),
+    to: '/movies',
+    children: [
+      {
+        title: () => translate('AddNew'),
+        to: '/movies/add',
+      },
+    ],
+  },
+
+  {
     iconName: icons.PERFORMERS,
     title: () => translate('Performers'),
     to: '/performers',

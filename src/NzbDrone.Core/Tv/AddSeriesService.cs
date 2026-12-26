@@ -45,6 +45,13 @@ namespace NzbDrone.Core.Tv
         {
             Ensure.That(newSeries, () => newSeries).IsNotNull();
 
+            var moviesOnlySeries = FindMoviesOnlySeries(newSeries);
+
+            if (moviesOnlySeries != null)
+            {
+                return ConvertToFullSeries(moviesOnlySeries, newSeries);
+            }
+
             newSeries = AddSkyhookData(newSeries);
             newSeries = SetPropertiesAndValidate(newSeries);
 
@@ -58,6 +65,7 @@ namespace NzbDrone.Core.Tv
         {
             var added = DateTime.UtcNow;
             var seriesToAdd = new List<Series>();
+            var converted = new List<Series>();
             var existingSeriesTvdbIds = _seriesService.AllSeriesTvdbIds();
 
             foreach (var s in newSeries)
@@ -73,6 +81,15 @@ namespace NzbDrone.Core.Tv
 
                 try
                 {
+                    var moviesOnlySeries = FindMoviesOnlySeries(s);
+
+                    if (moviesOnlySeries != null)
+                    {
+                        converted.Add(ConvertToFullSeries(moviesOnlySeries, s));
+                        existingSeriesTvdbIds.Add(moviesOnlySeries.TvdbId);
+                        continue;
+                    }
+
                     var series = AddSkyhookData(s);
                     series = SetPropertiesAndValidate(series);
                     series.Added = added;
@@ -108,11 +125,59 @@ namespace NzbDrone.Core.Tv
                 }
             }
 
-            return _seriesService.AddSeries(seriesToAdd);
+            var addedSeries = _seriesService.AddSeries(seriesToAdd);
+
+            return converted.Any() ? addedSeries.Concat(converted).ToList() : addedSeries;
+        }
+
+        private Series FindMoviesOnlySeries(Series newSeries)
+        {
+            if (newSeries.MoviesOnly)
+            {
+                return null;
+            }
+
+            var existing = _seriesService.FindByTvdbId(newSeries.TvdbId);
+
+            return existing is { MoviesOnly: true } ? existing : null;
+        }
+
+        // The studio is already there for its movies, from now on its scenes are tracked as well.
+        // It keeps its folder, because the movies are in it.
+        private Series ConvertToFullSeries(Series existing, Series newSeries)
+        {
+            var path = existing.Path;
+            var rootFolderPath = existing.RootFolderPath;
+
+            existing.ApplyChanges(AddSkyhookData(newSeries));
+            existing.MoviesOnly = false;
+            existing.Path = path;
+            existing.RootFolderPath = rootFolderPath;
+
+            // Like a new site: everything waits for the first refresh that brings its scenes
+            existing.Added = DateTime.UtcNow;
+            existing.LastInfoSync = null;
+
+            if (existing.AddOptions != null && existing.AddOptions.Monitor == MonitorTypes.None)
+            {
+                existing.Monitored = false;
+            }
+
+            _logger.Info("Studio {0} was only there for its movies, adding its scenes", existing);
+
+            return _seriesService.ConvertToFullSeries(existing);
         }
 
         private Series AddSkyhookData(Series newSeries)
         {
+            if (newSeries.MoviesOnly)
+            {
+                // The movie told which studio it is. Asking for the site would load all of its scenes.
+                newSeries.Seasons = new List<Season>();
+
+                return newSeries;
+            }
+
             Tuple<Series, List<Episode>> tuple;
 
             try

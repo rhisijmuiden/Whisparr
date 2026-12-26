@@ -6,6 +6,7 @@ import { ColorImpairedConsumer } from 'App/ColorImpairedContext';
 import SeriesAppState from 'App/State/SeriesAppState';
 import DescriptionList from 'Components/DescriptionList/DescriptionList';
 import DescriptionListItem from 'Components/DescriptionList/DescriptionListItem';
+import { isSite } from 'Store/Selectors/createAllSitesSelector';
 import createClientSideCollectionSelector from 'Store/Selectors/createClientSideCollectionSelector';
 import createDeepEqualSelector from 'Store/Selectors/createDeepEqualSelector';
 import formatBytes from 'Utilities/Number/formatBytes';
@@ -14,7 +15,7 @@ import styles from './SeriesIndexFooter.css';
 
 function createUnoptimizedSelector() {
   return createSelector(
-    createClientSideCollectionSelector('series', 'seriesIndex'),
+    createClientSideCollectionSelector('series', 'seriesIndex', isSite),
     (series: SeriesAppState) => {
       return series.items.map((s) => {
         const { monitored, status, statistics } = s;

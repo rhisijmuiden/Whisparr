@@ -18,6 +18,9 @@ namespace NzbDrone.Core.Parser.Model
         public string ReleaseTokens { get; set; }
         public string ExternalId { get; set; }
 
+        // ThePornDB id of the movie this release was matched to, empty for scenes
+        public int? MovieTpdbId { get; set; }
+
         public ParsedEpisodeInfo()
         {
             Languages = new List<Language>();

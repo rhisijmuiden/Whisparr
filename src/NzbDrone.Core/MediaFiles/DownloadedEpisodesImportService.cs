@@ -9,6 +9,7 @@ using NzbDrone.Common.Extensions;
 using NzbDrone.Core.Configuration;
 using NzbDrone.Core.Download;
 using NzbDrone.Core.MediaFiles.EpisodeImport;
+using NzbDrone.Core.Movies;
 using NzbDrone.Core.Parser;
 using NzbDrone.Core.Parser.Model;
 using NzbDrone.Core.Tv;
@@ -35,6 +36,7 @@ namespace NzbDrone.Core.MediaFiles
         private readonly IDetectSample _detectSample;
         private readonly IRuntimeInfo _runtimeInfo;
         private readonly IConfigService _configService;
+        private readonly IMovieMatchService _movieMatchService;
         private readonly Logger _logger;
 
         public DownloadedEpisodesImportService(IDiskProvider diskProvider,
@@ -48,6 +50,7 @@ namespace NzbDrone.Core.MediaFiles
                                                IDetectSample detectSample,
                                                IRuntimeInfo runtimeInfo,
                                                IConfigService configService,
+                                               IMovieMatchService movieMatchService,
                                                Logger logger)
         {
             _diskProvider = diskProvider;
@@ -61,6 +64,7 @@ namespace NzbDrone.Core.MediaFiles
             _detectSample = detectSample;
             _runtimeInfo = runtimeInfo;
             _configService = configService;
+            _movieMatchService = movieMatchService;
             _logger = logger;
         }
 
@@ -173,6 +177,8 @@ namespace NzbDrone.Core.MediaFiles
                 series = GetSeriesBySceneTitle(cleanedUpName, directoryInfo.Name);
             }
 
+            series ??= GetSeriesByMovieTitle(directoryInfo.Name);
+
             if (series == null)
             {
                 _logger.Debug("Unknown Series {0}", cleanedUpName);
@@ -260,6 +266,8 @@ namespace NzbDrone.Core.MediaFiles
                 series = GetSeriesBySceneTitle(Path.GetFileNameWithoutExtension(fileInfo.Name), fileInfo.Directory?.Name);
             }
 
+            series ??= GetSeriesByMovieTitle(Path.GetFileNameWithoutExtension(fileInfo.Name));
+
             if (series == null)
             {
                 _logger.Debug("Unknown Series for file: {0}", fileInfo.Name);
@@ -287,6 +295,19 @@ namespace NzbDrone.Core.MediaFiles
             _logger.Debug("Found series '{0}' via scene title '{1}'", series?.Title, episode.Title);
 
             return series;
+        }
+
+        private Series GetSeriesByMovieTitle(string name)
+        {
+            var library = _movieMatchService.GetLibrary();
+            var match = library == null || library.Empty() ? null : _movieMatchService.MatchRelease(name, library);
+
+            if (match != null)
+            {
+                _logger.Debug("Found studio '{0}' via movie title '{1}'", match.Studio.Title, match.Title);
+            }
+
+            return match?.Studio;
         }
 
         private Series GetSeriesByExternalId(string filename)

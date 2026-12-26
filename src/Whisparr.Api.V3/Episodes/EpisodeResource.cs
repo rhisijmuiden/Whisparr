@@ -14,6 +14,7 @@ namespace Whisparr.Api.V3.Episodes
     {
         public int SeriesId { get; set; }
         public int TvdbId { get; set; }
+        public EpisodeItemType ItemType { get; set; }
         public int EpisodeFileId { get; set; }
         public int SeasonNumber { get; set; }
         public string Title { get; set; }
@@ -51,6 +52,7 @@ namespace Whisparr.Api.V3.Episodes
 
                 SeriesId = model.SeriesId,
                 TvdbId = model.TvdbId,
+                ItemType = model.ItemType,
                 EpisodeFileId = model.EpisodeFileId,
                 SeasonNumber = model.SeasonNumber,
                 Title = model.Title,

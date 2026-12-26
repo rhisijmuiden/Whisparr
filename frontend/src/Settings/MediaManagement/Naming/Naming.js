@@ -54,6 +54,17 @@ class Naming extends Component {
     });
   };
 
+  onMovieNamingModalOpenClick = () => {
+    this.setState({
+      isNamingModalOpen: true,
+      namingModalOptions: {
+        name: 'movieFormat',
+        movie: true,
+        additional: true
+      }
+    });
+  };
+
   onSeriesFolderNamingModalOpenClick = () => {
     this.setState({
       isNamingModalOpen: true,
@@ -112,6 +123,8 @@ class Naming extends Component {
     const standardEpisodeFormatErrors = [];
     const javEpisodeFormatHelpTexts = [];
     const javEpisodeFormatErrors = [];
+    const movieFormatHelpTexts = [];
+    const movieFormatErrors = [];
     const seriesFolderFormatHelpTexts = [];
     const seriesFolderFormatErrors = [];
 
@@ -126,6 +139,12 @@ class Naming extends Component {
         javEpisodeFormatHelpTexts.push(`${translate('Example')}: ${examples.javEpisodeExample}`);
       } else if (settings.javEpisodeFormat && settings.javEpisodeFormat.value) {
         javEpisodeFormatErrors.push({ message: translate('InvalidFormat') });
+      }
+
+      if (examples.movieExample) {
+        movieFormatHelpTexts.push(`${translate('Example')}: ${examples.movieExample}`);
+      } else if (settings.movieFormat && settings.movieFormat.value) {
+        movieFormatErrors.push({ message: translate('InvalidFormat') });
       }
 
       if (examples.seriesFolderExample) {
@@ -241,6 +260,25 @@ class Naming extends Component {
                         errors={[...javEpisodeFormatErrors, ...(settings.javEpisodeFormat?.errors || [])]}
                       />
                     </FormGroup>
+
+                    {
+                      settings.movieFormat ?
+                        <FormGroup size={sizes.LARGE}>
+                          <FormLabel>{translate('MovieFormat')}</FormLabel>
+
+                          <FormInputGroup
+                            inputClassName={styles.namingInput}
+                            type={inputTypes.TEXT}
+                            name="movieFormat"
+                            buttons={<FormInputButton onPress={this.onMovieNamingModalOpenClick}>?</FormInputButton>}
+                            onChange={onInputChange}
+                            {...settings.movieFormat}
+                            helpTexts={[translate('MovieFormatHelpText'), ...movieFormatHelpTexts]}
+                            errors={[...movieFormatErrors, ...settings.movieFormat.errors]}
+                          />
+                        </FormGroup> :
+                        null
+                    }
                   </div>
               }
 
