@@ -22,6 +22,11 @@ Setting `SiteMetadataProvider` (Settings > Metadata Source), enum as camelCase s
 * `GET https://api.theporndb.net/{sites|scenes|movies}` with `Authorization: Bearer`, paged with
   `page`/`per_page`, answers `{ data: [], meta: { current_page, last_page, per_page, total } }`.
 * HTTP 429 is retried after `Retry-After` (bounded number of tries and total wait).
+* Measured live: `per_page` is at most 25; the site filter is `site_id`, unknown filters are ignored; a total never
+  goes above 10000 (a list that large is refused, nobody can tell what is missing). Four requests per second is
+  blocked after about 25, so requests are 0.8 seconds apart.
+* Always send `orderBy=recently_released`. Without it pages overlap: one scene comes twice, another one never. When a list is
+  still short, it is read once more in another order and with another page size before it is refused.
 * **A scene list is all or nothing.** `RefreshEpisodeService` deletes scenes that are missing from the
   answer. If any page fails, or the number of scenes is lower than `meta.total`, throw; never return
   a partial list.

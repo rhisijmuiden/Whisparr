@@ -37,12 +37,14 @@ namespace NzbDrone.Core.MetadataSource.Tpdb
     public class TpdbApiClient : ITpdbApiClient
     {
         private const string BaseUrl = "https://api.theporndb.net";
-        private const double SecondsBetweenRequests = 0.25;
+
+        // Measured: 4 requests per second is blocked after about 25 of them, 40 requests 0.8 seconds apart are fine
+        private const double SecondsBetweenRequests = 0.8;
         private const int MaxServerMessageLength = 300;
 
         internal const int MaxAttempts = 5;
         internal static readonly TimeSpan MaxTotalWait = TimeSpan.FromMinutes(2);
-        internal static readonly TimeSpan DefaultRetryAfter = TimeSpan.FromSeconds(5);
+        internal static readonly TimeSpan DefaultRetryAfter = TimeSpan.FromSeconds(15);
 
         private readonly IHttpClient _httpClient;
         private readonly IConfigService _configService;

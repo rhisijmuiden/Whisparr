@@ -23,7 +23,7 @@ namespace NzbDrone.Core.MetadataSource.Tpdb
     /// </summary>
     public class TpdbSiteSource : ITpdbSiteSource
     {
-        // Works on /movies, not yet confirmed on /scenes. A wrong name is caught by VerifySite
+        // ThePornDB ignores a filter it does not know and then sends every site, VerifySite catches that
         internal const string SiteFilterParameter = "site_id";
 
         private const string SitesResource = "sites";
@@ -167,7 +167,11 @@ namespace NzbDrone.Core.MetadataSource.Tpdb
 
         private static Dictionary<string, string> SiteFilter(int tpdbId)
         {
-            return new Dictionary<string, string> { [SiteFilterParameter] = tpdbId.ToString() };
+            return new Dictionary<string, string>
+            {
+                [SiteFilterParameter] = tpdbId.ToString(),
+                [TpdbListReader.OrderParameter] = TpdbListReader.NewestReleaseFirst
+            };
         }
 
         private static void VerifySite(TpdbPage page, int tpdbId)

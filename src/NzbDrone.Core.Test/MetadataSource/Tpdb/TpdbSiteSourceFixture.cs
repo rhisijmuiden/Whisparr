@@ -105,6 +105,36 @@ namespace NzbDrone.Core.Test.MetadataSource.Tpdb
         }
 
         [Test]
+        public void should_find_a_scene_that_fell_between_two_pages_in_another_order()
+        {
+            GivenPages("scenes", 3, new List<JObject> { Scene(1), Scene(2) }, new List<JObject> { Scene(2) });
+            Mocker.GetMock<ITpdbApiClient>()
+                  .Setup(c => c.GetPage("scenes", It.Is<IDictionary<string, string>>(q => q[TpdbListReader.OrderParameter] == TpdbListReader.NewestAddedFirst && q[TpdbSiteSource.SiteFilterParameter] == "94"), 1, TpdbListReader.SecondTryPageSize))
+                  .Returns(new TpdbPage { Data = new List<JObject> { Scene(3), Scene(2), Scene(1) }, LastPage = 1, Total = 3 });
+
+            Subject.GetSite(SiteId).Episodes.Select(e => e.ForeignId).Should().BeEquivalentTo(new[] { 1, 2, 3 });
+        }
+
+        [Test]
+        public void should_ask_for_a_fixed_order()
+        {
+            GivenPages("scenes", 1, new List<JObject> { Scene(1) });
+
+            Subject.GetSite(SiteId);
+
+            Mocker.GetMock<ITpdbApiClient>().Verify(c => c.GetPage("scenes", It.Is<IDictionary<string, string>>(q => q["orderBy"] == "recently_released"), 1, 25), Times.Once());
+        }
+
+        [Test]
+        public void should_throw_when_the_total_is_at_the_limit_of_theporndb()
+        {
+            GivenPages("scenes", TpdbListReader.MaxTotal, new List<JObject> { Scene(1) });
+
+            Assert.Throws<TpdbInvalidAnswerException>(() => Subject.GetSite(SiteId)).Message.Should().Contain("at most");
+            VerifyPagesAsked("scenes", 1);
+        }
+
+        [Test]
         public void should_throw_when_a_page_fails()
         {
             GivenPages("scenes", 3, new List<JObject> { Scene(1), Scene(2) }, new List<JObject> { Scene(3) });
@@ -120,11 +150,11 @@ namespace NzbDrone.Core.Test.MetadataSource.Tpdb
         {
             var client = new Mock<ITpdbApiClient>();
             client.Setup(c => c.GetPage("scenes", It.IsAny<IDictionary<string, string>>(), It.IsAny<int>(), It.IsAny<int>()))
-                  .Returns(() => new TpdbPage { Data = new List<JObject> { new JObject { ["_id"] = 1 } }, LastPage = 5000, Total = 125000, HasTotal = true });
+                  .Returns(() => new TpdbPage { Data = new List<JObject> { new JObject { ["_id"] = 1 } }, LastPage = 5000, Total = 5000, HasTotal = true });
 
             Assert.Throws<TpdbInvalidAnswerException>(() => client.Object.GetAll("scenes", new Dictionary<string, string>()));
 
-            client.Verify(c => c.GetPage("scenes", It.IsAny<IDictionary<string, string>>(), It.IsAny<int>(), It.IsAny<int>()), Times.Exactly(2));
+            client.Verify(c => c.GetPage("scenes", It.IsAny<IDictionary<string, string>>(), It.IsAny<int>(), It.IsAny<int>()), Times.Exactly(4));
         }
 
         [Test]
