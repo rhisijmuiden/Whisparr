@@ -1,0 +1,217 @@
+name: Release
+
+# Builds the Windows installer and all update packages, tests installing and updating on a
+# real Windows machine, and publishes them as a GitHub release of this repository. The built-in
+# updater reads those releases.
+#
+# Start it by hand from the Actions tab (Run workflow). Pull requests that touch the packaging
+# build and test the Windows packages only; nothing is ever published from a pull request.
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "Production reaches every install, test only installs on the Test channel"
+        type: choice
+        options:
+          - test
+          - production
+        default: test
+      version:
+        description: "Version such as 2.3.0.13 (empty = next free number)"
+        type: string
+        default: ""
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - "distribution/release/**"
+      - "distribution/windows/setup/**"
+      - "src/NzbDrone.Update/**"
+      - "src/NzbDrone.Core/Update/**"
+
+concurrency:
+  group: release-${{ github.event.pull_request.number || 'publish' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  # 2.3.0.6 - 2.3.0.12 were installed on machines without a GitHub release, so never go below this.
+  FIRST_VERSION: 2.3.0.13
+
+jobs:
+  prepare:
+    if: github.repository != 'Whisparr/Whisparr'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      channel: ${{ steps.version.outputs.channel }}
+      branch: ${{ steps.version.outputs.branch }}
+    steps:
+      - name: Determine version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          CHANNEL: ${{ inputs.channel || 'test' }}
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$EVENT" == "workflow_dispatch" && ! "$GITHUB_REF" =~ ^refs/heads/(v2|v2-develop)$ ]]; then
+            echo "::error::Releases are made from v2-develop or v2, not from $GITHUB_REF"
+            exit 1
+          fi
+
+          # Four-part version tags only; upstream uses other schemes.
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref' \
+            | sed -nE 's#^refs/tags/v([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)$#\1#p' | sort -V)
+          latest=$(tail -n 1 <<< "$existing")
+
+          version="$REQUESTED"
+          if [[ -z "$version" ]]; then
+            version="$FIRST_VERSION"
+            if [[ -n "$latest" && "$(printf '%s\n' "$latest" "$FIRST_VERSION" | sort -V | tail -n 1)" == "$latest" ]]; then
+              version="${latest%.*}.$(( ${latest##*.} + 1 ))"
+            fi
+          fi
+
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version must look like 2.3.0.13"
+            exit 1
+          fi
+          if grep -qxF "$version" <<< "$existing"; then
+            echo "::error::v$version already exists"
+            exit 1
+          fi
+
+          branch=v2-develop
+          [[ "$CHANNEL" == "production" ]] && branch=v2
+          {
+            echo "version=$version"
+            echo "channel=$CHANNEL"
+            echo "branch=$branch"
+          } >> "$GITHUB_OUTPUT"
+          echo "### Whisparr $version ($CHANNEL)" >> "$GITHUB_STEP_SUMMARY"
+
+  windows:
+    needs: prepare
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      BRANCH: ${{ needs.prepare.outputs.branch }}
+      # Stand-in for an existing install that has to update itself to the new version.
+      OLD_VERSION: 2.3.0.1
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build previous version (update test)
+        run: .\distribution\windows\setup\build-installer.ps1 -Version $env:OLD_VERSION -Branch $env:BRANCH -OutputDir _artifacts\old
+
+      - name: Build installer and update package
+        run: .\distribution\windows\setup\build-installer.ps1 -Version $env:VERSION -Branch $env:BRANCH -OutputDir _artifacts\release -Zip -SkipUi
+
+      - name: Test install, update and uninstall
+        run: >
+          .\distribution\windows\setup\Test-Installer.ps1
+          -OldInstaller "_artifacts\old\Whisparr.$env:OLD_VERSION.win-x64-installer.exe" -OldVersion $env:OLD_VERSION
+          -NewInstaller "_artifacts\release\Whisparr.$env:VERSION.win-x64-installer.exe"
+          -NewPackage "_artifacts\release\Whisparr.$env:VERSION.win-x64.zip" -NewVersion $env:VERSION
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-windows
+          path: _artifacts/release/Whisparr.*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  unix:
+    needs: prepare
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      CHANNEL: ${{ needs.prepare.outputs.channel }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build packages
+        run: >
+          distribution/release/publish-release.sh --build-only --version "$VERSION" --channel "$CHANNEL"
+          --runtimes "linux-x64 linux-musl-x64 linux-arm64 osx-x64 osx-arm64"
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-unix
+          path: _artifacts/release-*/Whisparr.*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  publish:
+    needs: [prepare, windows, unix]
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      CHANNEL: ${{ needs.prepare.outputs.channel }}
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          path: packages
+          merge-multiple: true
+
+      - name: Publish release
+        run: |
+          set -euo pipefail
+          cd packages
+          sha256sum Whisparr.* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+          kind=(--latest)
+          [[ "$CHANNEL" == "test" ]] && kind=(--prerelease)
+
+          # gh uploads to a draft and publishes it afterwards, so the updater never sees half a release.
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --generate-notes \
+            "${kind[@]}" Whisparr.* SHA256SUMS.txt
+
+      - name: Check what the updater will see
+        run: |
+          set -euo pipefail
+          expected=$(awk -v f="Whisparr.$VERSION.win-x64.zip" '$2 == f { print "sha256:" $1 }' packages/SHA256SUMS.txt)
+          actual=$(gh api "repos/$GH_REPO/releases/tags/v$VERSION" \
+            --jq ".assets[] | select(.name == \"Whisparr.$VERSION.win-x64.zip\") | .digest")
+          echo "expected $expected, GitHub has $actual"
+          [[ -n "$expected" && "$expected" == "$actual" ]]
+          echo "Published https://github.com/$GH_REPO/releases/tag/v$VERSION" >> "$GITHUB_STEP_SUMMARY"

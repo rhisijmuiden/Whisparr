@@ -2,7 +2,8 @@
 #
 # Builds Whisparr packages and publishes them as a GitHub release of this fork, so the
 # built-in updater (Info screen and System > Updates) can find and install them.
-# This is the release path while GitHub Actions is unavailable on the fork.
+# Normally .github/workflows/release.yml does this; the script is the manual path. It cannot make
+# the Windows installer (see distribution/windows/setup/build-installer.ps1).
 #
 #   distribution/release/publish-release.sh --version 2.3.0.4 --channel production
 #   distribution/release/publish-release.sh --version 2.3.0.5 --channel test --runtimes "win-x64 linux-x64"
@@ -10,7 +11,6 @@
 #
 # Channels: production -> full release (branch v2), test -> pre-release (branch v2-develop).
 # Requires: dotnet SDK 10, node + yarn, zip, tar, and the gh CLI logged in (unless --build-only).
-# Optional: makensis plus distribution/windows/setup/whisparr.nsi to attach a Windows installer.
 
 set -euo pipefail
 
@@ -132,15 +132,6 @@ package() {
             tar -zcf "$OUT/$name.tar.gz" -C "$folder" Whisparr
         fi
     done
-
-    if [[ " $RUNTIMES " == *" win-x64 "* ]] && command -v makensis >/dev/null && [[ -f distribution/windows/setup/whisparr.nsi ]]; then
-        echo "Building Windows installer"
-        makensis -V2 -DVERSION="$VERSION" -DRUNTIME=win-x64 \
-            -DSOURCE="$ROOT/_artifacts/win-x64/$FRAMEWORK/Whisparr" \
-            -DOUTFILE="$ROOT/$OUT/Whisparr.$VERSION.win-x64-installer.exe" \
-            -DICON="$ROOT/src/NzbDrone.Host/Whisparr.ico" \
-            distribution/windows/setup/whisparr.nsi || echo "Installer build failed, continuing without it"
-    fi
 
     (cd "$OUT" && sha256sum ./* > SHA256SUMS.txt)
     echo "Packages in $OUT:"
