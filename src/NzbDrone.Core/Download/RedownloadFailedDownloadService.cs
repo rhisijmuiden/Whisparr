@@ -59,7 +59,7 @@ namespace NzbDrone.Core.Download
             }
 
             var seasonNumber = _episodeService.GetEpisode(message.EpisodeIds.First()).SeasonNumber;
-            var episodesInSeason = _episodeService.GetEpisodesBySeason(message.SeriesId, seasonNumber);
+            var episodesInSeason = _episodeService.GetEpisodesBySeason(message.SeriesId, seasonNumber).Scenes();
 
             if (message.EpisodeIds.Count == episodesInSeason.Count)
             {

@@ -1,7 +1,6 @@
 import classNames from 'classnames';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import AppState from 'App/State/AppState';
 import * as commandNames from 'Commands/commandNames';
 import Alert from 'Components/Alert';
 import CheckInput from 'Components/Form/CheckInput';
@@ -19,6 +18,7 @@ import useDebounce from 'Helpers/Hooks/useDebounce';
 import usePrevious from 'Helpers/Hooks/usePrevious';
 import { icons, kinds } from 'Helpers/Props';
 import { executeCommand } from 'Store/Actions/commandActions';
+import createAllSitesSelector from 'Store/Selectors/createAllSitesSelector';
 import createCommandExecutingSelector from 'Store/Selectors/createCommandExecutingSelector';
 import { InputChanged } from 'typings/inputs';
 import getErrorMessage from 'Utilities/Object/getErrorMessage';
@@ -382,7 +382,7 @@ function BrowseSites() {
   );
   const wasRefreshing = usePrevious(isRefreshing);
 
-  const series = useSelector((state: AppState) => state.series.items);
+  const series = useSelector(createAllSitesSelector());
 
   const librarySlugs = useMemo(() => {
     return series.reduce<Record<number, string>>((acc, s) => {

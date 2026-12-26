@@ -30,6 +30,7 @@ interface CutoffUnmetRowProps {
   actors?: Actor[];
   lastSearchTime?: string;
   title: string;
+  itemType?: string;
   isSelected?: boolean;
   columns: Column[];
   onSelectedChange: (options: SelectStateInputProps) => void;
@@ -50,6 +51,7 @@ function CutoffUnmetRow({
   actors = [],
   lastSearchTime,
   title,
+  itemType,
   isSelected,
   columns,
   onSelectedChange,
@@ -112,6 +114,7 @@ function CutoffUnmetRow({
                 seriesId={series.id}
                 episodeEntity="wanted.cutoffUnmet"
                 episodeTitle={title}
+                itemType={itemType}
                 showOpenSeriesButton={true}
               />
             </TableRowCell>

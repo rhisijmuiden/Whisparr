@@ -10,6 +10,7 @@ using NzbDrone.Core.Languages;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.EpisodeImport;
 using NzbDrone.Core.Messaging.Events;
+using NzbDrone.Core.MetadataSource;
 using NzbDrone.Core.Qualities;
 using NzbDrone.Core.Security;
 
@@ -306,6 +307,13 @@ namespace NzbDrone.Core.Configuration
             get { return GetValue("CalendarWeekColumnHeader", "ddd M/D"); }
 
             set { SetValue("CalendarWeekColumnHeader", value); }
+        }
+
+        public SiteMetadataProvider SiteMetadataProvider
+        {
+            get { return GetValueEnum("SiteMetadataProvider", SiteMetadataProvider.Automatic); }
+
+            set { SetValue("SiteMetadataProvider", value); }
         }
 
         public string TpdbApiKey

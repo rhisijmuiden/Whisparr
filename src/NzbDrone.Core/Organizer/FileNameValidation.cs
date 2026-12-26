@@ -18,6 +18,8 @@ namespace NzbDrone.Core.Organizer
                                                                             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         internal static readonly Regex ShortDateTokenRegex = new Regex(@"\{release[- _\.]?shortdate\}",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        internal static readonly Regex MovieTitleTokenRegex = new Regex(@"\{[- ._\[(]*movie[- ._]+(?:clean)?title(?::[a-z0-9+-]+)?[- ._)\]]*\}",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
         internal static readonly Regex ExternalIdTokenRegex = new Regex(@"\{external[- _\.]?id\}",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
@@ -34,6 +36,13 @@ namespace NzbDrone.Core.Organizer
             ruleBuilder.SetValidator(new IllegalCharactersValidator());
 
             return ruleBuilder.SetValidator(new ValidJavEpisodeFormatValidator());
+        }
+
+        public static IRuleBuilderOptions<T, string> ValidMovieFormat<T>(this IRuleBuilder<T, string> ruleBuilder)
+        {
+            ruleBuilder.SetValidator(new IllegalCharactersValidator());
+
+            return ruleBuilder.SetValidator(new ValidMovieFormatValidator());
         }
 
         public static IRuleBuilderOptions<T, string> ValidSeriesFolderFormat<T>(this IRuleBuilder<T, string> ruleBuilder)
@@ -102,6 +111,23 @@ namespace NzbDrone.Core.Organizer
             }
 
             return FileNameValidation.ExternalIdTokenRegex.IsMatch(value) ||
+                   FileNameValidation.OriginalTokenRegex.IsMatch(value);
+        }
+    }
+
+    public class ValidMovieFormatValidator : PropertyValidator
+    {
+        protected override string GetDefaultMessageTemplate() => "Must contain Movie Title, Movie CleanTitle OR Original Title";
+
+        protected override bool IsValid(PropertyValidatorContext context)
+        {
+            // Empty falls back to the default format, so clients that don't know movies keep working
+            if (context.PropertyValue is not string value || value.IsNullOrWhiteSpace())
+            {
+                return true;
+            }
+
+            return FileNameValidation.MovieTitleTokenRegex.IsMatch(value) ||
                    FileNameValidation.OriginalTokenRegex.IsMatch(value);
         }
     }

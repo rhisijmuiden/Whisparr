@@ -1,5 +1,6 @@
 using FluentAssertions;
 using NUnit.Framework;
+using NzbDrone.Core.MetadataSource;
 using NzbDrone.Core.MetadataSource.Cache;
 using NzbDrone.Core.MetadataSource.SkyHook;
 using NzbDrone.Core.Test.Framework;
@@ -18,6 +19,9 @@ namespace NzbDrone.Core.Test.MetadataSource.SkyHook
         {
             UseRealHttp();
             Mocker.SetConstant<IMetadataResponseCache>(Mocker.Resolve<MetadataResponseCache>());
+            Mocker.SetConstant<IMetadataSourceSelector>(Mocker.Resolve<MetadataSourceSelector>());
+            Mocker.SetConstant<IWhisparrSiteSource>(Mocker.Resolve<WhisparrSiteSource>());
+            Mocker.SetConstant<ISiteSource>(Mocker.Resolve<SiteSource>());
         }
 
         [TestCase("Blacked Raw", "Blacked Raw")]

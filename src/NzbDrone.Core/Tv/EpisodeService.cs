@@ -20,6 +20,10 @@ namespace NzbDrone.Core.Tv
         Episode FindEpisodeByTitle(int seriesId, int seasonNumber, string releaseTitle);
         Episode FindEpisode(int seriesId, string date, string part);
         Episode FindByExternalId(string externalId);
+        Episode FindMovie(int tvdbId);
+        List<Episode> GetMovies();
+
+        // Every row of the site, scenes and movies. Use Scenes() or Movies() when only one of them counts.
         List<Episode> GetEpisodeBySeries(int seriesId);
         List<Episode> GetEpisodesBySeries(List<int> seriesIds);
         List<Episode> GetEpisodesBySeason(int seriesId, int seasonNumber);
@@ -79,6 +83,16 @@ namespace NzbDrone.Core.Tv
             return _episodeRepository.FindByExternalId(externalId);
         }
 
+        public Episode FindMovie(int tvdbId)
+        {
+            return _episodeRepository.FindMovie(tvdbId);
+        }
+
+        public List<Episode> GetMovies()
+        {
+            return _episodeRepository.GetMovies();
+        }
+
         public List<Episode> GetEpisodeBySeries(int seriesId)
         {
             return _episodeRepository.GetEpisodes(seriesId).ToList();
@@ -99,7 +113,7 @@ namespace NzbDrone.Core.Tv
             // TODO: can replace this search mechanism with something smarter/faster/better
             var normalizedReleaseTitle = Parser.Parser.NormalizeEpisodeTitle(releaseTitle);
             var cleanNormalizedReleaseTitle = Parser.Parser.CleanSeriesTitle(normalizedReleaseTitle);
-            var episodes = _episodeRepository.GetEpisodes(seriesId, seasonNumber);
+            var episodes = _episodeRepository.GetEpisodes(seriesId, seasonNumber).Scenes();
 
             var possibleMatches = episodes.SelectMany(
                 episode => new[]

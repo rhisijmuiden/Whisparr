@@ -29,6 +29,9 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
         public int AutoAddQualityProfileId { get; set; }
         public MonitorTypes AutoAddMonitor { get; set; } = MonitorTypes.Existing;
 
+        // Try files that match no scene as a complete movie, and add that movie
+        public bool ImportMovies { get; set; }
+
         // Only show what would happen: nothing is moved, copied or added
         public bool DryRun { get; set; }
 

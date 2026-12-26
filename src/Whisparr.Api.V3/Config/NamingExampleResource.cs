@@ -1,3 +1,4 @@
+using NzbDrone.Common.Extensions;
 using NzbDrone.Core.Organizer;
 
 namespace Whisparr.Api.V3.Config
@@ -7,6 +8,7 @@ namespace Whisparr.Api.V3.Config
         public string SingleEpisodeExample { get; set; }
         public string JavEpisodeExample { get; set; }
         public string SeriesFolderExample { get; set; }
+        public string MovieExample { get; set; }
     }
 
     public static class NamingConfigResourceMapper
@@ -25,6 +27,7 @@ namespace Whisparr.Api.V3.Config
                 StandardEpisodeFormat = model.StandardEpisodeFormat,
                 JavEpisodeFormat = model.JavEpisodeFormat,
                 SeriesFolderFormat = model.SeriesFolderFormat,
+                MovieFormat = model.MovieFormat,
 
                 // IncludeSeriesTitle
                 // IncludeEpisodeTitle
@@ -58,7 +61,8 @@ namespace Whisparr.Api.V3.Config
                 CustomColonReplacementFormat = resource.CustomColonReplacementFormat ?? "",
                 StandardEpisodeFormat = resource.StandardEpisodeFormat,
                 JavEpisodeFormat = resource.JavEpisodeFormat,
-                SeriesFolderFormat = resource.SeriesFolderFormat
+                SeriesFolderFormat = resource.SeriesFolderFormat,
+                MovieFormat = resource.MovieFormat.IsNullOrWhiteSpace() ? NamingConfig.Default.MovieFormat : resource.MovieFormat
             };
         }
     }

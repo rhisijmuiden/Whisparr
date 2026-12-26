@@ -1,13 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Net;
 using Newtonsoft.Json.Linq;
-using NLog;
 using NzbDrone.Common.Extensions;
-using NzbDrone.Common.Http;
 using NzbDrone.Core.Configuration;
-using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.MetadataSource.Cache;
 using NzbDrone.Core.Tv;
 
@@ -88,47 +84,33 @@ namespace NzbDrone.Core.MetadataSource.Tpdb
         public bool DetailsChecked { get; set; }
     }
 
-    public class TpdbApiKeyMissingException : NzbDroneClientException
-    {
-        public TpdbApiKeyMissingException()
-            : base(HttpStatusCode.BadRequest, "A ThePornDB API key is required to browse sites. Add one under Settings > Metadata Source.")
-        {
-        }
-    }
-
     /// <summary>
     /// Pages through the live site list of ThePornDB so users can browse every available site
     /// instead of having to guess the exact name for the lookup.
     /// </summary>
     public class TpdbSiteBrowser : IBrowseSites
     {
-        private const string BaseUrl = "https://api.theporndb.net";
         private const int MaxPageSize = 100;
 
-        private readonly IHttpClient _httpClient;
+        private readonly ITpdbApiClient _client;
         private readonly IConfigService _configService;
         private readonly ISeriesService _seriesService;
         private readonly IMetadataResponseCache _cache;
-        private readonly Logger _logger;
 
-        public TpdbSiteBrowser(IHttpClient httpClient,
+        public TpdbSiteBrowser(ITpdbApiClient client,
                                IConfigService configService,
                                ISeriesService seriesService,
-                               IMetadataResponseCache cache,
-                               Logger logger)
+                               IMetadataResponseCache cache)
         {
-            _httpClient = httpClient;
+            _client = client;
             _configService = configService;
             _seriesService = seriesService;
             _cache = cache;
-            _logger = logger;
         }
 
         public SiteBrowsePage Browse(string term, int page, int pageSize)
         {
-            var apiKey = _configService.TpdbApiKey;
-
-            if (apiKey.IsNullOrWhiteSpace())
+            if (!HasApiKey)
             {
                 throw new TpdbApiKeyMissingException();
             }
@@ -139,7 +121,7 @@ namespace NzbDrone.Core.MetadataSource.Tpdb
 
             // Cached so paging back and forth is instant, the lifetime is set under Settings > Metadata Source.
             var cacheKey = $"{term}|{page}|{pageSize}";
-            var result = _cache.Get("tpdb-sites", cacheKey, () => Fetch(apiKey, term, page, pageSize));
+            var result = _cache.Get("tpdb-sites", cacheKey, () => Fetch(term, page, pageSize));
 
             var libraryIds = _seriesService.AllSeriesTvdbIds().ToHashSet();
 
@@ -168,89 +150,51 @@ namespace NzbDrone.Core.MetadataSource.Tpdb
 
         public SiteBrowsePage FetchListPage(int page, int pageSize)
         {
-            var apiKey = _configService.TpdbApiKey;
-
-            if (apiKey.IsNullOrWhiteSpace())
-            {
-                throw new TpdbApiKeyMissingException();
-            }
-
-            return Fetch(apiKey, string.Empty, Math.Max(1, page), Math.Clamp(pageSize, 1, MaxPageSize));
+            return Fetch(string.Empty, Math.Max(1, page), Math.Clamp(pageSize, 1, MaxPageSize));
         }
 
-        private SiteBrowsePage Fetch(string apiKey, string term, int page, int pageSize)
+        private SiteBrowsePage Fetch(string term, int page, int pageSize)
         {
-            var builder = new HttpRequestBuilder(BaseUrl)
-                .Resource("sites")
-                .Accept(HttpAccept.Json)
-                .AddQueryParam("page", page)
-                .AddQueryParam("per_page", pageSize);
+            var query = new Dictionary<string, string>();
 
             if (term.IsNotNullOrWhiteSpace())
             {
-                builder.AddQueryParam("q", SiteSearchNormalizer.Clean(term));
+                query["q"] = SiteSearchNormalizer.Clean(term);
             }
 
-            var request = builder.Build();
-            request.Headers.Add("Authorization", $"Bearer {apiKey}");
-            request.SuppressHttpError = true;
+            var result = _client.GetPage("sites", query, page, pageSize);
 
-            var response = _httpClient.Get(request);
-
-            if (response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden)
+            return new SiteBrowsePage
             {
-                throw new NzbDroneClientException(HttpStatusCode.BadRequest, "ThePornDB rejected the API key. Check it under Settings > Metadata Source.");
-            }
-
-            if (response.HasHttpError)
-            {
-                _logger.Warn("ThePornDB site browse failed with status {0}", response.StatusCode);
-                throw new HttpException(request, response);
-            }
-
-            return Parse(response.Content, page, pageSize);
+                Page = result.CurrentPage,
+                PageSize = result.PerPage,
+                TotalRecords = result.Total,
+                TotalPages = result.LastPage,
+                Records = result.Data.Select(MapItem).Where(i => i != null).ToList()
+            };
         }
 
-        public static SiteBrowsePage Parse(string json, int page, int pageSize)
+        private static SiteBrowseItem MapItem(JObject item)
         {
-            var root = JObject.Parse(json);
-            var data = root["data"] as JArray ?? new JArray();
-            var meta = root["meta"] as JObject;
+            var id = TpdbJson.ToInt(item["id"]);
+            var name = TpdbJson.ToText(item["name"]);
 
-            var result = new SiteBrowsePage
+            if (!id.HasValue || name == null)
             {
-                Page = meta?.Value<int?>("current_page") ?? page,
-                PageSize = meta?.Value<int?>("per_page") ?? pageSize,
-                TotalRecords = meta?.Value<int?>("total") ?? data.Count
-            };
-
-            result.TotalPages = meta?.Value<int?>("last_page") ??
-                                (result.PageSize > 0 ? (int)Math.Ceiling(result.TotalRecords / (double)result.PageSize) : 1);
-
-            foreach (var item in data.OfType<JObject>())
-            {
-                var id = item.Value<int?>("id");
-                var name = item.Value<string>("name");
-
-                if (!id.HasValue || name.IsNullOrWhiteSpace())
-                {
-                    continue;
-                }
-
-                result.Records.Add(new SiteBrowseItem
-                {
-                    TpdbId = id.Value,
-                    Title = name,
-                    ShortName = item.Value<string>("short_name"),
-                    Network = (item["network"] as JObject)?.Value<string>("name"),
-                    Url = item.Value<string>("url"),
-                    Logo = item.Value<string>("logo"),
-                    Poster = item.Value<string>("poster"),
-                    Favicon = item.Value<string>("favicon")
-                });
+                return null;
             }
 
-            return result;
+            return new SiteBrowseItem
+            {
+                TpdbId = id.Value,
+                Title = name,
+                ShortName = TpdbJson.ToText(item["short_name"]),
+                Network = TpdbJson.ToText((item["network"] as JObject)?["name"]),
+                Url = TpdbJson.ToText(item["url"]),
+                Logo = TpdbJson.ToText(item["logo"]),
+                Poster = TpdbJson.ToText(item["poster"]),
+                Favicon = TpdbJson.ToText(item["favicon"])
+            };
         }
     }
 }

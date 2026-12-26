@@ -102,6 +102,7 @@ namespace Whisparr.Api.V3.WatchFolders
                 ImportMode = resource.ImportMode,
                 CleanUpFolders = resource.CleanUpFolders,
                 AutoAddSites = resource.AutoAddSites,
+                ImportMovies = resource.ImportMovies,
                 AutoAddRootFolderPath = resource.AutoAddRootFolderPath,
                 AutoAddQualityProfileId = resource.AutoAddQualityProfileId,
                 AutoAddMonitor = resource.AutoAddMonitor,
@@ -122,6 +123,7 @@ namespace Whisparr.Api.V3.WatchFolders
             model.ImportMode = resource.ImportMode;
             model.CleanUpFolders = resource.CleanUpFolders;
             model.AutoAddSites = resource.AutoAddSites;
+            model.ImportMovies = resource.ImportMovies;
             model.AutoAddRootFolderPath = resource.AutoAddRootFolderPath;
             model.AutoAddQualityProfileId = resource.AutoAddQualityProfileId;
             model.AutoAddMonitor = resource.AutoAddMonitor;
@@ -221,6 +223,7 @@ namespace Whisparr.Api.V3.WatchFolders
                                SeriesId = e.SeriesId,
                                SeriesTitle = series.GetValueOrDefault(e.SeriesId)?.Title,
                                Title = e.Title,
+                               ItemType = e.ItemType,
                                AirDate = e.AirDate,
                                Runtime = e.Runtime,
                                Performers = e.Actors?.Select(a => a.Name).Where(n => n.IsNotNullOrWhiteSpace()).ToList() ?? new List<string>(),
@@ -288,6 +291,7 @@ namespace Whisparr.Api.V3.WatchFolders
                 ImportMode = model.ImportMode,
                 CleanUpFolders = model.CleanUpFolders,
                 AutoAddSites = model.AutoAddSites,
+                ImportMovies = model.ImportMovies,
                 AutoAddRootFolderPath = model.AutoAddRootFolderPath,
                 AutoAddQualityProfileId = model.AutoAddQualityProfileId,
                 AutoAddMonitor = model.AutoAddMonitor,
@@ -329,6 +333,7 @@ namespace Whisparr.Api.V3.WatchFolders
         public WatchFolderImportMode ImportMode { get; set; } = WatchFolderImportMode.Move;
         public bool CleanUpFolders { get; set; } = true;
         public bool AutoAddSites { get; set; } = true;
+        public bool ImportMovies { get; set; }
         public string AutoAddRootFolderPath { get; set; }
         public int AutoAddQualityProfileId { get; set; }
         public MonitorTypes AutoAddMonitor { get; set; } = MonitorTypes.Existing;
@@ -378,6 +383,7 @@ namespace Whisparr.Api.V3.WatchFolders
         public int EpisodeId { get; set; }
         public int SeriesId { get; set; }
         public string SeriesTitle { get; set; }
+        public EpisodeItemType ItemType { get; set; }
         public string Title { get; set; }
         public string AirDate { get; set; }
         public int Runtime { get; set; }

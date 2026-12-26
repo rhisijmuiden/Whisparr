@@ -10,6 +10,7 @@ import EpisodeDetailsModal from 'Episode/EpisodeDetailsModal';
 import episodeEntities from 'Episode/episodeEntities';
 import useEpisodeFile from 'EpisodeFile/useEpisodeFile';
 import { icons, kinds } from 'Helpers/Props';
+import MovieLabel from 'Movies/MovieLabel';
 import Series from 'Series/Series';
 import { createQueueItemSelectorForHook } from 'Store/Selectors/createQueueItemSelector';
 import createUISettingsSelector from 'Store/Selectors/createUISettingsSelector';
@@ -23,6 +24,7 @@ interface CalendarEventProps {
   series: Series;
   episodeFileId?: number;
   title: string;
+  itemType?: string;
   releaseDate: string;
   monitored: boolean;
   unverifiedSceneNumbering?: boolean;
@@ -37,6 +39,7 @@ function CalendarEvent(props: CalendarEventProps) {
     series,
     episodeFileId,
     title,
+    itemType,
     releaseDate,
     monitored,
     unverifiedSceneNumbering,
@@ -141,7 +144,11 @@ function CalendarEvent(props: CalendarEventProps) {
           <div className={styles.episodeInfo}>
             <div className={styles.episodeTitle}>{title}</div>
 
-            <div>{releaseDate}</div>
+            {itemType === 'movie' ? (
+              <MovieLabel itemType={itemType} />
+            ) : (
+              <div>{releaseDate}</div>
+            )}
           </div>
         ) : null}
       </div>

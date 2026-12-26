@@ -11,6 +11,7 @@ import EpisodeDetailsModal from 'Episode/EpisodeDetailsModal';
 import episodeEntities from 'Episode/episodeEntities';
 import useEpisodeFile from 'EpisodeFile/useEpisodeFile';
 import { icons, kinds } from 'Helpers/Props';
+import MovieLabel from 'Movies/MovieLabel';
 import useSeries from 'Series/useSeries';
 import { createQueueItemSelectorForHook } from 'Store/Selectors/createQueueItemSelector';
 import createUISettingsSelector from 'Store/Selectors/createUISettingsSelector';
@@ -23,6 +24,7 @@ interface AgendaEventProps {
   seriesId: number;
   episodeFileId: number;
   title: string;
+  itemType?: string;
   seasonNumber: number;
   releaseDate: string;
   monitored: boolean;
@@ -38,6 +40,7 @@ function AgendaEvent(props: AgendaEventProps) {
     seriesId,
     episodeFileId,
     title,
+    itemType,
     seasonNumber,
     releaseDate,
     monitored,
@@ -114,6 +117,7 @@ function AgendaEvent(props: AgendaEventProps) {
 
           <div className={styles.episodeTitle}>
             {showEpisodeInformation ? title : null}
+            <MovieLabel itemType={itemType} />
           </div>
 
           {unverifiedSceneNumbering ? (

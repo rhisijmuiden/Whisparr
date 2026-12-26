@@ -13,7 +13,8 @@ namespace NzbDrone.Core.Organizer
             MultiEpisodeStyle = MultiEpisodeStyle.PrefixedRange,
             StandardEpisodeFormat = "{Site Title} - {Release-Date} - {Episode Title} [{Quality Full}]",
             JavEpisodeFormat = "{External Id}",
-            SeriesFolderFormat = "{Site Title}"
+            SeriesFolderFormat = "{Site Title}",
+            MovieFormat = "{Movie Title} ({Release Year}) [{Quality Full}]"
         };
 
         public bool RenameEpisodes { get; set; }
@@ -24,5 +25,6 @@ namespace NzbDrone.Core.Organizer
         public string StandardEpisodeFormat { get; set; }
         public string JavEpisodeFormat { get; set; }
         public string SeriesFolderFormat { get; set; }
+        public string MovieFormat { get; set; }
     }
 }

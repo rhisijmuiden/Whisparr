@@ -32,7 +32,8 @@ namespace NzbDrone.Core.Tv
             var successCount = 0;
             var failCount = 0;
 
-            var existingEpisodes = _episodeService.GetEpisodeBySeries(series.Id);
+            // Movies are not in the list of the site, they must never be updated or deleted here
+            var existingEpisodes = _episodeService.GetEpisodeBySeries(series.Id).Scenes();
             var seasons = series.Seasons;
             var hasExisting = existingEpisodes.Any();
 
@@ -88,6 +89,16 @@ namespace NzbDrone.Core.Tv
             var allEpisodes = new List<Episode>();
             allEpisodes.AddRange(newList);
             allEpisodes.AddRange(updateList);
+
+            // The Whisparr server and ThePornDB don't always have the same scenes, and a scene we have a file of was
+            // real. Deleting it would leave its file without a scene.
+            var keptEpisodes = existingEpisodes.Where(e => e.HasFile).ToList();
+
+            if (keptEpisodes.Any())
+            {
+                _logger.Info("{0}: keeping {1} scenes that are gone at the metadata source, because the library has their files: {2}", series.Title, keptEpisodes.Count, string.Join(", ", keptEpisodes.Take(5).Select(e => e.Title)));
+                existingEpisodes = existingEpisodes.Except(keptEpisodes).ToList();
+            }
 
             _episodeService.DeleteMany(existingEpisodes);
             _episodeService.UpdateMany(updateList);

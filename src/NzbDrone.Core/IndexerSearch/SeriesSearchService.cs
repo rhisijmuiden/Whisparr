@@ -41,7 +41,7 @@ namespace NzbDrone.Core.IndexerSearch
             {
                 _logger.Debug("No seasons of {0} are monitored, searching for all monitored episodes", series.Title);
 
-                var episodes = _episodeService.GetEpisodeBySeries(series.Id)
+                var episodes = _episodeService.GetEpisodeBySeries(series.Id).Scenes()
                     .Where(e => e.Monitored &&
                                 !e.HasFile &&
                                 e.AirDateUtc.HasValue &&

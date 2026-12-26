@@ -42,7 +42,7 @@ namespace NzbDrone.Core.Tv
 
             var firstSeason = series.Seasons.Select(s => s.SeasonNumber).Where(s => s > 0).MinOrDefault();
             var lastSeason = series.Seasons.Select(s => s.SeasonNumber).MaxOrDefault();
-            var episodes = _episodeService.GetEpisodeBySeries(series.Id);
+            var episodes = _episodeService.GetEpisodeBySeries(series.Id).Scenes();
 
             var monitoredEpisodes = monitoringOptions.EpisodesToMonitor;
 
@@ -154,7 +154,7 @@ namespace NzbDrone.Core.Tv
         {
             _logger.Debug("[{0}] Setting episode monitored status.", series.Title);
 
-            var episodes = _episodeService.GetEpisodeBySeries(series.Id);
+            var episodes = _episodeService.GetEpisodeBySeries(series.Id).Scenes();
 
             if (monitoringOptions.IgnoreEpisodesWithFiles)
             {

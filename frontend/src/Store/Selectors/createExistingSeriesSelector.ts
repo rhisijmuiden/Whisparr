@@ -1,8 +1,8 @@
 import { createSelector } from 'reselect';
-import createAllSeriesSelector from './createAllSeriesSelector';
+import createAllSitesSelector from './createAllSitesSelector';
 
 function createExistingSeriesSelector(tvdbId: number | undefined) {
-  return createSelector(createAllSeriesSelector(), (series) => {
+  return createSelector(createAllSitesSelector(), (series) => {
     if (tvdbId == null) {
       return false;
     }

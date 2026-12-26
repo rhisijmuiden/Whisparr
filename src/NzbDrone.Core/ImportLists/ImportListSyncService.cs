@@ -139,7 +139,7 @@ namespace NzbDrone.Core.ImportLists
                         {
                             if (!episodesBySeries.TryGetValue(series.Id, out var seriesEpisodes))
                             {
-                                seriesEpisodes = _episodeService.GetEpisodeBySeries(series.Id);
+                                seriesEpisodes = _episodeService.GetEpisodeBySeries(series.Id).Scenes();
                                 episodesBySeries[series.Id] = seriesEpisodes;
                             }
 

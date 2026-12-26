@@ -45,11 +45,11 @@ namespace Whisparr.Api.V3.Wanted
 
             if (monitored)
             {
-                pagingSpec.FilterExpressions.Add(v => v.Monitored == true && v.Series.Monitored == true);
+                pagingSpec.FilterExpressions.Add(v => v.Monitored == true && (v.Series.Monitored == true || v.ItemType == EpisodeItemType.Movie));
             }
             else
             {
-                pagingSpec.FilterExpressions.Add(v => v.Monitored == false || v.Series.Monitored == false);
+                pagingSpec.FilterExpressions.Add(v => v.Monitored == false || (v.Series.Monitored == false && v.ItemType == EpisodeItemType.Scene));
             }
 
             var resource = pagingSpec.ApplyToPage(_episodeCutoffService.EpisodesWhereCutoffUnmet, v => MapToResource(v, includeSeries, includeEpisodeFile, includeImages));

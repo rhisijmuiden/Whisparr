@@ -427,15 +427,27 @@ namespace NzbDrone.Core.MetadataSource.SiteCatalog
 
         public static void ApplySummary(SiteCatalogEntry entry, SiteSummary summary)
         {
-            entry.Language = summary.OriginalLanguage;
-            entry.Country = SiteCountryResolver.Resolve(summary.Country, entry.Url, summary.OriginalLanguage);
-            entry.Categories = (summary.Genres ?? new List<string>())
+            // ThePornDB has no language, country, categories or status, keep what the Whisparr server gave earlier
+            entry.Language = summary.OriginalLanguage ?? entry.Language;
+            entry.Country = SiteCountryResolver.Resolve(summary.Country, entry.Url, entry.Language) ?? entry.Country;
+
+            var categories = (summary.Genres ?? new List<string>())
                 .Concat(summary.Types ?? new List<string>())
                 .Where(c => c.IsNotNullOrWhiteSpace())
                 .Select(c => c.Trim())
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
-            entry.MetadataEnded = summary.Status.IsNotNullOrWhiteSpace() && summary.Status.Equals("ended", StringComparison.OrdinalIgnoreCase);
+
+            if (categories.Any() || entry.Categories == null)
+            {
+                entry.Categories = categories;
+            }
+
+            if (summary.Status.IsNotNullOrWhiteSpace())
+            {
+                entry.MetadataEnded = summary.Status.Equals("ended", StringComparison.OrdinalIgnoreCase);
+            }
+
             entry.SceneCount = summary.SceneCount;
             entry.FirstRelease = summary.FirstRelease;
             entry.LastRelease = summary.LastRelease;

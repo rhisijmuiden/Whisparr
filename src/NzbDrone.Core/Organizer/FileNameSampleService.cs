@@ -11,6 +11,7 @@ namespace NzbDrone.Core.Organizer
     {
         SampleResult GetStandardSample(NamingConfig nameSpec);
         SampleResult GetJavSample(NamingConfig nameSpec);
+        SampleResult GetMovieSample(NamingConfig nameSpec);
         string GetSeriesFolderSample(NamingConfig nameSpec);
     }
 
@@ -27,6 +28,8 @@ namespace NzbDrone.Core.Organizer
         private static List<Episode> _javEpisodes;
         private static EpisodeFile _singleEpisodeFile;
         private static EpisodeFile _javEpisodeFile;
+        private static List<Episode> _movieEpisodes;
+        private static EpisodeFile _movieFile;
         private static List<CustomFormat> _customFormats;
 
         public FileNameSampleService(IBuildFileNames buildFileNames)
@@ -163,6 +166,27 @@ namespace NzbDrone.Core.Organizer
                 ReleaseGroup = "JAV",
                 MediaInfo = mediaInfoAnime
             };
+
+            _movieEpisodes = new List<Episode>
+            {
+                new Episode
+                {
+                    ItemType = EpisodeItemType.Movie,
+                    SeasonNumber = 2005,
+                    Title = "The Movie Title 2",
+                    AirDate = "2005-09-26",
+                    Actors = _episode1.Actors
+                }
+            };
+
+            _movieFile = new EpisodeFile
+            {
+                Quality = new QualityModel(Quality.Bluray1080p, new Revision(1)),
+                RelativePath = "The.Movie.Title.2.2005.1080p.BluRay.x264-RlsGrp.mkv",
+                SceneName = "The.Movie.Title.2.2005.1080p.BluRay.x264-RlsGrp",
+                ReleaseGroup = "RlsGrp",
+                MediaInfo = mediaInfo
+            };
         }
 
         public SampleResult GetStandardSample(NamingConfig nameSpec)
@@ -189,6 +213,17 @@ namespace NzbDrone.Core.Organizer
             };
 
             return result;
+        }
+
+        public SampleResult GetMovieSample(NamingConfig nameSpec)
+        {
+            return new SampleResult
+            {
+                FileName = BuildSample(_movieEpisodes, _standardSeries, _movieFile, nameSpec, _customFormats),
+                Series = _standardSeries,
+                Episodes = _movieEpisodes,
+                EpisodeFile = _movieFile
+            };
         }
 
         public string GetSeriesFolderSample(NamingConfig nameSpec)

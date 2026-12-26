@@ -20,7 +20,7 @@ import LoadingIndicator from 'Components/Loading/LoadingIndicator';
 import useKeyboardShortcuts from 'Helpers/Hooks/useKeyboardShortcuts';
 import { icons } from 'Helpers/Props';
 import Series from 'Series/Series';
-import createAllSeriesSelector from 'Store/Selectors/createAllSeriesSelector';
+import createAllSitesSelector from 'Store/Selectors/createAllSitesSelector';
 import createDeepEqualSelector from 'Store/Selectors/createDeepEqualSelector';
 import createTagsSelector from 'Store/Selectors/createTagsSelector';
 import translate from 'Utilities/String/translate';
@@ -71,7 +71,7 @@ interface Section {
 
 function createUnoptimizedSelector() {
   return createSelector(
-    createAllSeriesSelector(),
+    createAllSitesSelector(),
     createTagsSelector(),
     (allSeries, allTags) => {
       return allSeries.map((series): SuggestedSeries => {

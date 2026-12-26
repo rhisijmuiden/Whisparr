@@ -233,5 +233,25 @@ namespace NzbDrone.Core.Test.TvTests
 
             ExceptionVerification.ExpectedErrors(1);
         }
+
+        [TestCase(12, 2)]
+        [TestCase(0, 1)]
+        public void should_keep_a_year_that_is_gone_when_it_has_a_scene_with_a_file(int fileId, int expected)
+        {
+            _series.Seasons.Add(new Season { SeasonNumber = 2020 });
+
+            var newSeriesInfo = _series.JsonClone();
+            newSeriesInfo.Seasons.RemoveAll(s => s.SeasonNumber == 2020);
+            GivenNewSeriesInfo(newSeriesInfo);
+
+            Mocker.GetMock<IEpisodeService>()
+                  .Setup(s => s.GetEpisodesBySeason(_series.Id, 2020))
+                  .Returns(new List<Episode> { new Episode { EpisodeFileId = fileId } });
+
+            Subject.Execute(new RefreshSeriesCommand(new List<int> { _series.Id }));
+
+            Mocker.GetMock<ISeriesService>()
+                  .Verify(v => v.UpdateSeries(It.Is<Series>(s => s.Seasons.Count == expected), It.IsAny<bool>(), It.IsAny<bool>()));
+        }
     }
 }

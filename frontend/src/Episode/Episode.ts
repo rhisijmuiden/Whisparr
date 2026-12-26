@@ -8,6 +8,8 @@ export interface Actor {
   gender: string;
 }
 
+export type EpisodeItemType = 'scene' | 'movie';
+
 interface Episode extends ModelBase {
   seriesId: number;
   tvdbId: number;
@@ -24,6 +26,7 @@ interface Episode extends ModelBase {
   sceneAbsoluteEpisodeNumber?: number;
   overview: string;
   title: string;
+  itemType?: EpisodeItemType;
   episodeFile?: object;
   hasFile: boolean;
   monitored: boolean;

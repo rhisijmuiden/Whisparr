@@ -7,7 +7,6 @@ import React, {
 } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { AddSeries } from 'App/State/AddSeriesAppState';
-import AppState from 'App/State/AppState';
 import Alert from 'Components/Alert';
 import SelectInput, { SelectInputOption } from 'Components/Form/SelectInput';
 import TextInput from 'Components/Form/TextInput';
@@ -22,6 +21,7 @@ import useDebounce from 'Helpers/Hooks/useDebounce';
 import useQueryParams from 'Helpers/Hooks/useQueryParams';
 import { icons, kinds } from 'Helpers/Props';
 import { setAddSeriesDefault } from 'Store/Actions/addSeriesActions';
+import createAllSitesSelector from 'Store/Selectors/createAllSitesSelector';
 import { InputChanged } from 'typings/inputs';
 import getErrorMessage from 'Utilities/Object/getErrorMessage';
 import translate from 'Utilities/String/translate';
@@ -54,9 +54,7 @@ function AddNewSeries({ defaultSeriesType }: AddNewSeriesProps) {
     }
   }, [defaultSeriesType, dispatch]);
 
-  const seriesCount = useSelector(
-    (state: AppState) => state.series.items.length
-  );
+  const seriesCount = useSelector(createAllSitesSelector()).length;
 
   const [term, setTerm] = useState(initialTerm);
   const searchInputRef = useRef<HTMLInputElement>(null);

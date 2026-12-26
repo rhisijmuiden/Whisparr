@@ -77,6 +77,11 @@ namespace NzbDrone.Core.Indexers
             return Task.FromResult<IList<ReleaseInfo>>(System.Array.Empty<ReleaseInfo>());
         }
 
+        public virtual Task<IList<ReleaseInfo>> Fetch(MovieSearchCriteria searchCriteria)
+        {
+            return Task.FromResult<IList<ReleaseInfo>>(System.Array.Empty<ReleaseInfo>());
+        }
+
         public abstract HttpRequest GetDownloadRequest(string link);
 
         protected virtual IList<ReleaseInfo> CleanupReleases(IEnumerable<ReleaseInfo> releases)

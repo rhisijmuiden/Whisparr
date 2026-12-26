@@ -19,8 +19,11 @@ import getErrorMessage from 'Utilities/Object/getErrorMessage';
 import translate from 'Utilities/String/translate';
 import Tpdb from './Tpdb';
 
+type SiteMetadataProvider = 'automatic' | 'whisparr' | 'thePornDb';
+
 interface MetadataSourceConfig {
   id: number;
+  siteMetadataProvider: SiteMetadataProvider;
   tpdbApiKey: string;
   stashDbApiKey: string;
   stashDbUrl: string;
@@ -45,6 +48,7 @@ const PATH = '/config/metadatasource';
 const CACHE_PATH = `${PATH}/cache`;
 
 const EMPTY: EditableConfig = {
+  siteMetadataProvider: 'automatic',
   tpdbApiKey: '',
   stashDbApiKey: '',
   stashDbUrl: 'https://stashdb.org/graphql',
@@ -59,6 +63,8 @@ function toEditable(data?: MetadataSourceConfig): EditableConfig {
   }
 
   return {
+    siteMetadataProvider:
+      data.siteMetadataProvider ?? EMPTY.siteMetadataProvider,
     tpdbApiKey: data.tpdbApiKey ?? '',
     stashDbApiKey: data.stashDbApiKey ?? '',
     stashDbUrl: data.stashDbUrl ?? EMPTY.stashDbUrl,
@@ -129,6 +135,18 @@ function MetadataSourceSettings() {
     },
   });
 
+  const providerOptions = useMemo(
+    () => [
+      { key: 'automatic', value: translate('SiteMetadataProviderAutomatic') },
+      { key: 'thePornDb', value: translate('SiteMetadataProviderThePornDb') },
+      { key: 'whisparr', value: translate('SiteMetadataProviderWhisparr') },
+    ],
+    []
+  );
+
+  const needsTpdbKey =
+    values.siteMetadataProvider !== 'whisparr' && !values.tpdbApiKey.trim();
+
   const handleInputChange = useCallback(
     ({ name, value }: InputChanged<string | number | boolean | null>) => {
       setValues((current) => ({ ...current, [name]: value ?? '' }));
@@ -181,6 +199,31 @@ function MetadataSourceSettings() {
 
         {data ? (
           <Form id="metadataSourceSettings">
+            <FieldSet legend={translate('SiteMetadataProviderLegend')}>
+              <FormGroup>
+                <FormLabel>{translate('SiteMetadataProvider')}</FormLabel>
+
+                <FormInputGroup
+                  type={inputTypes.SELECT}
+                  name="siteMetadataProvider"
+                  value={values.siteMetadataProvider}
+                  values={providerOptions}
+                  helpText={translate('SiteMetadataProviderHelpText')}
+                  onChange={handleInputChange}
+                />
+              </FormGroup>
+
+              {needsTpdbKey ? (
+                <Alert kind={kinds.WARNING}>
+                  {translate(
+                    values.siteMetadataProvider === 'thePornDb'
+                      ? 'SiteMetadataProviderKeyRequired'
+                      : 'SiteMetadataProviderKeyRecommended'
+                  )}
+                </Alert>
+              ) : null}
+            </FieldSet>
+
             <FieldSet legend={translate('TheTpdb')}>
               <FormGroup>
                 <FormLabel>{translate('TpdbApiKey')}</FormLabel>

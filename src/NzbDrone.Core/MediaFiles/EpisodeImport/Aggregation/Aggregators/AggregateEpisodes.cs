@@ -8,6 +8,7 @@ using NzbDrone.Core.Download.TrackedDownloads;
 using NzbDrone.Core.MediaFiles.VideoHash;
 using NzbDrone.Core.MetadataSource;
 using NzbDrone.Core.MetadataSource.StashDb;
+using NzbDrone.Core.Movies;
 using NzbDrone.Core.Parser;
 using NzbDrone.Core.Parser.Model;
 using NzbDrone.Core.Qualities;
@@ -22,6 +23,7 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Aggregation.Aggregators
         private readonly ITrackedDownloadService _trackedDownloadService;
         private readonly IStashDbProxy _stashDbProxy;
         private readonly IVideoHashService _videoHashService;
+        private readonly IMovieMatchService _movieMatchService;
         private readonly Logger _logger;
 
         public AggregateEpisodes(IParsingService parsingService,
@@ -29,6 +31,7 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Aggregation.Aggregators
                                  ITrackedDownloadService trackedDownloadService,
                                  IStashDbProxy stashDbProxy,
                                  IVideoHashService videoHashService,
+                                 IMovieMatchService movieMatchService,
                                  Logger logger)
         {
             _parsingService = parsingService;
@@ -36,6 +39,7 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Aggregation.Aggregators
             _trackedDownloadService = trackedDownloadService;
             _stashDbProxy = stashDbProxy;
             _videoHashService = videoHashService;
+            _movieMatchService = movieMatchService;
             _logger = logger;
         }
 
@@ -103,6 +107,16 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Aggregation.Aggregators
                 return trackedDownload.RemoteEpisode.Episodes;
             }
 
+            if (localEpisode.DownloadItem != null)
+            {
+                var remoteEpisode = _trackedDownloadService.Find(localEpisode.DownloadItem.DownloadId)?.RemoteEpisode;
+
+                if (remoteEpisode.IsMovie())
+                {
+                    return GetGrabbedMovie(localEpisode, remoteEpisode);
+                }
+            }
+
             var bestEpisodeInfoForEpisodes = GetBestEpisodeInfo(localEpisode);
             var isMediaFile = MediaFileExtensions.Extensions.Contains(Path.GetExtension(localEpisode.Path));
 
@@ -131,6 +145,61 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Aggregation.Aggregators
             return parsedEpisodes;
         }
 
+        // The release was already matched to a movie, so a single video in it is that movie whatever the file is called
+        private List<Episode> GetGrabbedMovie(LocalEpisode localEpisode, RemoteEpisode remoteEpisode)
+        {
+            var movie = remoteEpisode.Episodes.First();
+
+            if (localEpisode.OtherVideoFiles || remoteEpisode.Episodes.Count > 1)
+            {
+                var match = MatchMovie(localEpisode, remoteEpisode.Series, remoteEpisode.Episodes);
+
+                if (match == null)
+                {
+                    localEpisode.CandidateEpisodes = remoteEpisode.Episodes.ToList();
+                    return new List<Episode>();
+                }
+
+                movie = match;
+            }
+
+            localEpisode.EpisodeMatchedBy = MovieMatch.ByTitle;
+            EnsureFileEpisodeInfo(localEpisode);
+
+            return new List<Episode> { movie };
+        }
+
+        private Episode MatchMovie(LocalEpisode localEpisode, Series series, List<Episode> movies)
+        {
+            if (movies.Empty())
+            {
+                return null;
+            }
+
+            var library = movies.Select(m => new MovieCandidate { Movie = m, Studio = series }).ToList();
+
+            return _movieMatchService.MatchLibrary(localEpisode.Path, library, localEpisode.MediaInfo?.RunTime)?.Match?.Movie;
+        }
+
+        private static void EnsureFileEpisodeInfo(LocalEpisode localEpisode)
+        {
+            if (localEpisode.FileEpisodeInfo != null)
+            {
+                return;
+            }
+
+            var filename = Path.GetFileName(localEpisode.Path);
+
+            localEpisode.FileEpisodeInfo = new ParsedEpisodeInfo
+            {
+                ReleaseTitle = Path.GetFileNameWithoutExtension(localEpisode.Path),
+                SeriesTitle = localEpisode.Series?.Title,
+                Quality = QualityParser.ParseQuality(filename),
+                Languages = LanguageParser.ParseLanguages(filename),
+                ReleaseGroup = Parser.Parser.ParseReleaseGroup(filename)
+            };
+        }
+
         private List<Episode> TryMatchByTitle(LocalEpisode localEpisode, string airDate = null)
         {
             localEpisode.CandidateEpisodes = new List<Episode>();
@@ -148,7 +217,8 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Aggregation.Aggregators
             };
 
             // Look through every year of the site instead of only the parsed one, file name first, then folder and download name.
-            var episodes = _episodeService.GetEpisodeBySeries(localEpisode.Series.Id);
+            var allEpisodes = _episodeService.GetEpisodeBySeries(localEpisode.Series.Id);
+            var episodes = allEpisodes.Scenes();
             var sameDay = airDate.IsNotNullOrWhiteSpace() ? episodes.Where(e => e.AirDate == airDate).ToList() : new List<Episode>();
 
             // Several scenes on the date in the file name ("site.24.04.22.maria.kazi"): the performers named pick one.
@@ -210,22 +280,23 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Aggregation.Aggregators
 
             if (episode == null)
             {
+                // No scene fits, but it can be a complete movie of this studio
+                episode = MatchMovie(localEpisode, localEpisode.Series, allEpisodes.Movies());
+
+                if (episode != null)
+                {
+                    _logger.Debug("Matched '{0}' to movie '{1}'", localEpisode.Path, episode.Title);
+                    localEpisode.EpisodeMatchedBy = MovieMatch.ByTitle;
+                    localEpisode.CandidateEpisodes = new List<Episode>();
+                }
+            }
+
+            if (episode == null)
+            {
                 return new List<Episode>();
             }
 
-            if (localEpisode.FileEpisodeInfo == null)
-            {
-                var filename = Path.GetFileName(localEpisode.Path);
-
-                localEpisode.FileEpisodeInfo = new ParsedEpisodeInfo
-                {
-                    ReleaseTitle = Path.GetFileNameWithoutExtension(localEpisode.Path),
-                    SeriesTitle = localEpisode.Series.Title,
-                    Quality = QualityParser.ParseQuality(filename),
-                    Languages = LanguageParser.ParseLanguages(filename),
-                    ReleaseGroup = Parser.Parser.ParseReleaseGroup(filename)
-                };
-            }
+            EnsureFileEpisodeInfo(localEpisode);
 
             return new List<Episode> { episode };
         }

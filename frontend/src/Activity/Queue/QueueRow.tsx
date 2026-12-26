@@ -238,6 +238,7 @@ function QueueRow(props: QueueRowProps) {
                   episodeId={episode.id}
                   seriesId={series.id}
                   episodeTitle={episode.title}
+                  itemType={episode.itemType}
                   episodeEntity="episodes"
                   showOpenSeriesButton={true}
                 />

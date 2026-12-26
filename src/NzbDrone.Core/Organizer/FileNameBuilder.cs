@@ -13,6 +13,7 @@ using NzbDrone.Common.Extensions;
 using NzbDrone.Core.CustomFormats;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.MediaInfo;
+using NzbDrone.Core.Movies;
 using NzbDrone.Core.Qualities;
 using NzbDrone.Core.Tv;
 
@@ -41,6 +42,8 @@ namespace NzbDrone.Core.Organizer
         private readonly ICached<bool> _patternHasEpisodeIdentifierCache;
         private readonly Logger _logger;
 
+        public const string MoviesFolder = "Movies";
+
         private static readonly Regex TitleRegex = new Regex(@"(?<escaped>\{\{|\}\})|\{(?<prefix>[- ._\[(]*)(?<token>(?:[a-z0-9]+)(?:(?<separator>[- ._]+)(?:[a-z0-9]+))?)(?::(?<customFormat>[a-z0-9+-]+(?<!-)))?(?<suffix>[- ._)\]]*)\}",
                                                              RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
@@ -59,6 +62,7 @@ namespace NzbDrone.Core.Organizer
                                                                             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         private static readonly Regex FileNameCleanupRegex = new Regex(@"([- ._])(\1)+", RegexOptions.Compiled);
+        private static readonly Regex EmptyBracketsRegex = new Regex(@"\s*(?:\(\s*\)|\[\s*\])", RegexOptions.Compiled);
         private static readonly Regex TrimSeparatorsRegex = new Regex(@"[- ._]$", RegexOptions.Compiled);
 
         private static readonly Regex ScenifyRemoveChars = new Regex(@"(?<=\s)(,|<|>|\/|\\|;|:|'|""|\||`|’|~|!|\?|@|$|%|^|\*|-|_|=){1}(?=\s)|('|`|’|:|\?|,)(?=(?:(?:s|m|t|ve|ll|d|re)\s)|\s|$)|(\(|\)|\[|\]|\{|\})", RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -203,7 +207,9 @@ namespace NzbDrone.Core.Organizer
                 return GetOriginalTitle(episodeFile, true) + extension;
             }
 
-            var pattern = series.SeriesType == SeriesTypes.Jav && !namingConfig.JavEpisodeFormat.IsNullOrWhiteSpace()
+            var isMovie = IsMovie(episodes);
+            var pattern = isMovie ? GetMoviePattern(namingConfig) :
+                series.SeriesType == SeriesTypes.Jav && !namingConfig.JavEpisodeFormat.IsNullOrWhiteSpace()
                 ? namingConfig.JavEpisodeFormat
                 : namingConfig.StandardEpisodeFormat;
 
@@ -230,6 +236,7 @@ namespace NzbDrone.Core.Organizer
                 AddSeriesTokens(tokenHandlers, series);
                 AddIdTokens(tokenHandlers, series);
                 AddEpisodeTokens(tokenHandlers, episodes);
+                AddMovieTokens(tokenHandlers, episodes, series);
                 AddEpisodeTitlePlaceholderTokens(tokenHandlers);
                 AddEpisodeFileTokens(tokenHandlers, episodeFile, !patternHasEpisodeIdentifier || episodeFile.Id == 0);
                 AddQualityTokens(tokenHandlers, series, episodeFile);
@@ -252,6 +259,13 @@ namespace NzbDrone.Core.Organizer
                 component = ReplaceTokens(component, tokenHandlers, namingConfig).Trim();
 
                 component = FileNameCleanupRegex.Replace(component, match => match.Captures[0].Value[0].ToString());
+
+                if (isMovie)
+                {
+                    // "Title () [WEBDL-1080p]" when the release year is unknown
+                    component = EmptyBracketsRegex.Replace(component, string.Empty).Trim();
+                }
+
                 component = TrimSeparatorsRegex.Replace(component, string.Empty);
                 component = component.Replace("{ellipsis}", "...");
                 component = ReplaceReservedDeviceNames(component);
@@ -283,6 +297,13 @@ namespace NzbDrone.Core.Organizer
             Ensure.That(extension, () => extension).IsNotNullOrWhiteSpace();
 
             var seasonPath = series.Path;
+
+            // Movies get their own folder, next to the scenes of the studio
+            if (IsMovie(episodes) && (namingConfig ?? _namingConfigService.GetConfig()).RenameEpisodes)
+            {
+                seasonPath = Path.Combine(seasonPath, MoviesFolder);
+            }
+
             var remainingPathLength = LongPathSupport.MaxFilePathLength - seasonPath.GetByteCount() - 1;
             var fileName = BuildFileName(episodes, series, episodeFile, extension, remainingPathLength, namingConfig, customFormats);
 
@@ -477,7 +498,7 @@ namespace NzbDrone.Core.Organizer
         public bool RequiresEpisodeTitle(Series series, List<Episode> episodes)
         {
             var namingConfig = _namingConfigService.GetConfig();
-            var pattern = namingConfig.StandardEpisodeFormat;
+            var pattern = IsMovie(episodes) ? GetMoviePattern(namingConfig) : namingConfig.StandardEpisodeFormat;
 
             if (!namingConfig.RenameEpisodes)
             {
@@ -493,7 +514,9 @@ namespace NzbDrone.Core.Organizer
                     var token = match.Groups["token"].Value;
 
                     if (FileNameBuilderTokenEqualityComparer.Instance.Equals(token, "{Episode Title}") ||
-                        FileNameBuilderTokenEqualityComparer.Instance.Equals(token, "{Episode CleanTitle}"))
+                        FileNameBuilderTokenEqualityComparer.Instance.Equals(token, "{Episode CleanTitle}") ||
+                        FileNameBuilderTokenEqualityComparer.Instance.Equals(token, "{Movie Title}") ||
+                        FileNameBuilderTokenEqualityComparer.Instance.Equals(token, "{Movie CleanTitle}"))
                     {
                         return true;
                     }
@@ -610,16 +633,38 @@ namespace NzbDrone.Core.Organizer
             };
         }
 
+        private static bool IsMovie(List<Episode> episodes)
+        {
+            return episodes != null && episodes.Any() && episodes.All(e => e.IsMovie);
+        }
+
+        private static string GetMoviePattern(NamingConfig namingConfig)
+        {
+            return namingConfig.MovieFormat.IsNullOrWhiteSpace() ? NamingConfig.Default.MovieFormat : namingConfig.MovieFormat;
+        }
+
+        private void AddMovieTokens(Dictionary<string, Func<TokenMatch, string>> tokenHandlers, List<Episode> episodes, Series series)
+        {
+            tokenHandlers["{Release Year}"] = m => episodes.First().GetMovieYear()?.ToString() ?? string.Empty;
+            tokenHandlers["{Studio}"] = m => MovieExtensions.CleanStudioName(series.Title);
+        }
+
         private void AddEpisodeTitlePlaceholderTokens(Dictionary<string, Func<TokenMatch, string>> tokenHandlers)
         {
             tokenHandlers["{Episode Title}"] = m => null;
             tokenHandlers["{Episode CleanTitle}"] = m => null;
+            tokenHandlers["{Movie Title}"] = m => null;
+            tokenHandlers["{Movie CleanTitle}"] = m => null;
         }
 
         private void AddEpisodeTitleTokens(Dictionary<string, Func<TokenMatch, string>> tokenHandlers, List<Episode> episodes, int maxLength)
         {
             tokenHandlers["{Episode Title}"] = m => GetEpisodeTitle(GetEpisodeTitles(episodes), "+", maxLength);
             tokenHandlers["{Episode CleanTitle}"] = m => GetEpisodeTitle(GetEpisodeTitles(episodes).Select(CleanTitle).ToList(), "and", maxLength);
+
+            // Not cleaned up like episode titles: "(1)" or "Part 2" at the end belongs to the movie
+            tokenHandlers["{Movie Title}"] = m => GetEpisodeTitle(episodes.Select(e => e.Title ?? string.Empty).ToList(), "+", maxLength);
+            tokenHandlers["{Movie CleanTitle}"] = m => GetEpisodeTitle(episodes.Select(e => CleanTitle(e.Title ?? string.Empty)).ToList(), "and", maxLength);
         }
 
         private void AddEpisodeFileTokens(Dictionary<string, Func<TokenMatch, string>> tokenHandlers, EpisodeFile episodeFile, bool useCurrentFilenameAsFallback)
@@ -1025,6 +1070,8 @@ namespace NzbDrone.Core.Organizer
             var tokenHandlers = new Dictionary<string, Func<TokenMatch, string>>(FileNameBuilderTokenEqualityComparer.Instance);
             tokenHandlers["{Episode Title}"] = m => string.Empty;
             tokenHandlers["{Episode CleanTitle}"] = m => string.Empty;
+            tokenHandlers["{Movie Title}"] = m => string.Empty;
+            tokenHandlers["{Movie CleanTitle}"] = m => string.Empty;
 
             var result = ReplaceTokens(pattern, tokenHandlers, namingConfig);
 

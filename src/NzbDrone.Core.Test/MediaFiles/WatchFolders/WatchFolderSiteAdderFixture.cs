@@ -147,5 +147,40 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
             result.ProblemDetail.Should().Contain("folder in use");
             ExceptionVerification.ExpectedWarns(1);
         }
+
+        [Test]
+        public void should_add_a_site_that_is_only_there_for_its_movies()
+        {
+            GivenSearchResult("Blacked", new Series { TvdbId = 7, Title = "Blacked" });
+            Mocker.GetMock<ISeriesService>().Setup(s => s.FindByTvdbId(7)).Returns(new Series { Id = 5, Title = "Blacked", MoviesOnly = true });
+
+            Subject.TryAddSite(_watchFolder, File(@"Blacked\some scene.mp4")).IsNew.Should().BeTrue();
+            Mocker.GetMock<IAddSeriesService>().Verify(s => s.AddSeries(It.Is<Series>(x => x.TvdbId == 7)), Times.Once());
+        }
+
+        [Test]
+        public void should_add_the_scenes_of_a_movie_studio_by_id()
+        {
+            var studio = new Series { Id = 5, TvdbId = 7, Title = "Studio", MoviesOnly = true };
+            GivenSearchResult("tpdb:7", new Series { TvdbId = 7, Title = "Studio" });
+
+            Subject.TryAddScenes(_watchFolder, studio, true).Series.Should().Be(studio);
+            Mocker.GetMock<IAddSeriesService>().Verify(s => s.AddSeries(It.IsAny<Series>()), Times.Never());
+
+            Subject.TryAddScenes(_watchFolder, studio).IsNew.Should().BeTrue();
+            Mocker.GetMock<IAddSeriesService>().Verify(s => s.AddSeries(It.Is<Series>(x => x.TvdbId == 7 && x.QualityProfileId == 3)), Times.Once());
+        }
+
+        [Test]
+        public void should_not_keep_asking_for_a_movie_studio_that_is_unknown_as_site()
+        {
+            var studio = new Series { Id = 5, TvdbId = 7, Title = "Studio", MoviesOnly = true };
+            GivenSearchResult("tpdb:7");
+
+            Subject.TryAddScenes(_watchFolder, studio).Should().BeNull();
+            Subject.TryAddScenes(_watchFolder, studio).Should().BeNull();
+
+            Mocker.GetMock<ISearchForNewSeries>().Verify(s => s.SearchForNewSeries("tpdb:7"), Times.Once());
+        }
     }
 }

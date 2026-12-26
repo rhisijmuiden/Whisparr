@@ -48,7 +48,18 @@ namespace NzbDrone.Core.IndexerSearch
 
             foreach (var series in episodes.GroupBy(e => e.SeriesId))
             {
-                foreach (var season in series.Select(e => e).GroupBy(e => e.SeasonNumber))
+                // A movie is searched by its own title, it is never part of a year of scenes
+                foreach (var movie in series.Movies())
+                {
+                    groups.Add(new EpisodeSearchGroup
+                    {
+                        SeriesId = series.Key,
+                        SeasonNumber = movie.SeasonNumber,
+                        Episodes = new List<Episode> { movie }
+                    });
+                }
+
+                foreach (var season in series.Scenes().GroupBy(e => e.SeasonNumber))
                 {
                     groups.Add(new EpisodeSearchGroup
                     {
@@ -125,7 +136,7 @@ namespace NzbDrone.Core.IndexerSearch
 
             if (message.SeriesId.HasValue)
             {
-                episodes = _episodeService.GetEpisodeBySeries(message.SeriesId.Value)
+                episodes = _episodeService.GetEpisodeBySeries(message.SeriesId.Value).Scenes()
                                           .Where(e => e.Monitored == monitored &&
                                                  !e.HasFile &&
                                                  e.AirDateUtc.HasValue &&
@@ -144,11 +155,11 @@ namespace NzbDrone.Core.IndexerSearch
 
                 if (monitored)
                 {
-                    pagingSpec.FilterExpressions.Add(v => v.Monitored == true && v.Series.Monitored == true);
+                    pagingSpec.FilterExpressions.Add(v => v.Monitored == true && (v.Series.Monitored == true || v.ItemType == EpisodeItemType.Movie));
                 }
                 else
                 {
-                    pagingSpec.FilterExpressions.Add(v => v.Monitored == false || v.Series.Monitored == false);
+                    pagingSpec.FilterExpressions.Add(v => v.Monitored == false || (v.Series.Monitored == false && v.ItemType == EpisodeItemType.Scene));
                 }
 
                 episodes = _episodeService.EpisodesWithoutFiles(pagingSpec).Records.ToList();
@@ -180,11 +191,11 @@ namespace NzbDrone.Core.IndexerSearch
 
             if (monitored)
             {
-                pagingSpec.FilterExpressions.Add(v => v.Monitored == true && v.Series.Monitored == true);
+                pagingSpec.FilterExpressions.Add(v => v.Monitored == true && (v.Series.Monitored == true || v.ItemType == EpisodeItemType.Movie));
             }
             else
             {
-                pagingSpec.FilterExpressions.Add(v => v.Monitored == false || v.Series.Monitored == false);
+                pagingSpec.FilterExpressions.Add(v => v.Monitored == false || (v.Series.Monitored == false && v.ItemType == EpisodeItemType.Scene));
             }
 
             var episodes = _episodeCutoffService.EpisodesWhereCutoffUnmet(pagingSpec).Records.ToList();

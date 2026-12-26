@@ -23,6 +23,8 @@ import {
 import {
   faArrowCircleLeft as fasArrowCircleLeft,
   faArrowCircleRight as fasArrowCircleRight,
+  faArrowDownShortWide as fasArrowDownShortWide,
+  faArrowDownWideShort as fasArrowDownWideShort,
   faAsterisk as fasAsterisk,
   faBackward as fasBackward,
   faBan as fasBan,
@@ -42,6 +44,7 @@ import {
   faChevronCircleUp as fasChevronCircleUp,
   faCircle as fasCircle,
   faCircleDown as fasCircleDown,
+  faClapperboard as fasClapperboard,
   faCloud as fasCloud,
   faCloudDownloadAlt as fasCloudDownloadAlt,
   faCog as fasCog,
@@ -179,6 +182,7 @@ export const MANAGE = fasListCheck;
 export const MEDIA_INFO = farFileInvoice;
 export const MISSING = fasExclamationTriangle;
 export const MONITORED = fasBookmark;
+export const MOVIES = fasClapperboard;
 export const NETWORK = fasBroadcastTower;
 export const NAVBAR_COLLAPSE = fasBars;
 export const NOT_AIRED = farClock;
@@ -221,6 +225,8 @@ export const SFW = fasEyeSlash;
 export const SHUTDOWN = fasPowerOff;
 export const SORT = fasSort;
 export const SORT_ASCENDING = fasSortUp;
+export const SORT_ORDER_ASCENDING = fasArrowDownShortWide;
+export const SORT_ORDER_DESCENDING = fasArrowDownWideShort;
 export const SORT_DESCENDING = fasSortDown;
 export const SPINNER = fasSpinner;
 export const SQUARE = farSquare;

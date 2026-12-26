@@ -1,9 +1,10 @@
 import { createSelector, createSelectorCreator, defaultMemoize } from 'reselect';
 import hasDifferentItemsOrOrder from 'Utilities/Object/hasDifferentItemsOrOrder';
+import { isSite } from './createAllSitesSelector';
 import createClientSideCollectionSelector from './createClientSideCollectionSelector';
 
 function createUnoptimizedSelector(uiSection, seriesType) {
-  const preFilter = seriesType ? (item) => item.seriesType === seriesType : undefined;
+  const preFilter = seriesType ? (item) => isSite(item) && item.seriesType === seriesType : isSite;
 
   return createSelector(
     createClientSideCollectionSelector('series', uiSection, preFilter),

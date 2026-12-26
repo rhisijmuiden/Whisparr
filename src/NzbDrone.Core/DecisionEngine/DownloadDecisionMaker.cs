@@ -9,6 +9,7 @@ using NzbDrone.Core.CustomFormats;
 using NzbDrone.Core.DecisionEngine.Specifications;
 using NzbDrone.Core.Download.Aggregation;
 using NzbDrone.Core.IndexerSearch.Definitions;
+using NzbDrone.Core.Movies;
 using NzbDrone.Core.Parser;
 using NzbDrone.Core.Parser.Model;
 using NzbDrone.Core.Tv;
@@ -27,18 +28,21 @@ namespace NzbDrone.Core.DecisionEngine
         private readonly IParsingService _parsingService;
         private readonly ICustomFormatCalculationService _formatCalculator;
         private readonly IRemoteEpisodeAggregationService _aggregationService;
+        private readonly IMovieMatchService _movieMatchService;
         private readonly Logger _logger;
 
         public DownloadDecisionMaker(IEnumerable<IDownloadDecisionEngineSpecification> specifications,
                                      IParsingService parsingService,
                                      ICustomFormatCalculationService formatService,
                                      IRemoteEpisodeAggregationService aggregationService,
+                                     IMovieMatchService movieMatchService,
                                      Logger logger)
         {
             _specifications = specifications;
             _parsingService = parsingService;
             _formatCalculator = formatService;
             _aggregationService = aggregationService;
+            _movieMatchService = movieMatchService;
             _logger = logger;
         }
 
@@ -64,6 +68,7 @@ namespace NzbDrone.Core.DecisionEngine
             }
 
             var reportNumber = 1;
+            List<MovieCandidate> movies = null;
 
             foreach (var report in reports)
             {
@@ -73,9 +78,24 @@ namespace NzbDrone.Core.DecisionEngine
 
                 try
                 {
-                    decision = searchCriteria is SiteRipSearchCriteria siteRipCriteria
-                        ? GetSiteRipDecision(report, siteRipCriteria, pushedRelease)
-                        : GetParsedDecision(report, pushedRelease, searchCriteria);
+                    decision = searchCriteria switch
+                    {
+                        SiteRipSearchCriteria siteRipCriteria => GetSiteRipDecision(report, siteRipCriteria, pushedRelease),
+                        MovieSearchCriteria movieCriteria => GetMovieSearchDecision(report, movieCriteria, pushedRelease),
+                        _ => GetParsedDecision(report, pushedRelease, searchCriteria)
+                    };
+
+                    if (searchCriteria == null && IsUnknown(decision))
+                    {
+                        // No scene of the library, but it can be a movie of the library
+                        movies ??= _movieMatchService.GetLibrary() ?? new List<MovieCandidate>();
+                        var movie = _movieMatchService.MatchRelease(report.Title, movies);
+
+                        if (movie != null)
+                        {
+                            decision = GetMovieDecision(report, movie.Movie, movie.Studio, null, pushedRelease);
+                        }
+                    }
                 }
                 catch (Exception e)
                 {
@@ -178,6 +198,64 @@ namespace NzbDrone.Core.DecisionEngine
             }
 
             return decision;
+        }
+
+        private static bool IsUnknown(DownloadDecision decision)
+        {
+            return decision != null && decision.Rejections.Any(r => r.Reason is DownloadRejectionReason.UnknownSeries or
+                                                                               DownloadRejectionReason.UnknownEpisode or
+                                                                               DownloadRejectionReason.UnableToParse);
+        }
+
+        private DownloadDecision GetMovieSearchDecision(ReleaseInfo report, MovieSearchCriteria searchCriteria, bool pushedRelease)
+        {
+            var movie = searchCriteria.Movie;
+            var match = _movieMatchService.MatchRelease(report.Title, new List<MovieCandidate> { new MovieCandidate { Movie = movie, Studio = searchCriteria.Series } });
+
+            if (match == null)
+            {
+                var info = MovieRelease.CreateInfo(report.Title, movie, searchCriteria.Series);
+                info.MovieTpdbId = null;
+
+                var remoteEpisode = new RemoteEpisode
+                {
+                    Release = report,
+                    ReleaseSource = GetReleaseSource(pushedRelease, searchCriteria),
+                    ParsedEpisodeInfo = info,
+                    Languages = info.Languages,
+                    Series = searchCriteria.Series,
+                    Episodes = new List<Episode>()
+                };
+
+                return new DownloadDecision(remoteEpisode, new DownloadRejection(DownloadRejectionReason.UnknownEpisode, $"The name of this release is not (clearly) the movie {movie.Title}"));
+            }
+
+            return GetMovieDecision(report, movie, searchCriteria.Series, searchCriteria, pushedRelease);
+        }
+
+        private DownloadDecision GetMovieDecision(ReleaseInfo report, Episode movie, Series studio, SearchCriteriaBase searchCriteria, bool pushedRelease)
+        {
+            var parsedEpisodeInfo = MovieRelease.CreateInfo(report.Title, movie, studio);
+
+            var remoteEpisode = new RemoteEpisode
+            {
+                Release = report,
+                ReleaseSource = GetReleaseSource(pushedRelease, searchCriteria),
+                ParsedEpisodeInfo = parsedEpisodeInfo,
+                Languages = parsedEpisodeInfo.Languages,
+                Series = studio,
+                SeriesMatchType = SeriesMatchType.Title,
+                Episodes = new List<Episode> { movie },
+                EpisodeRequested = searchCriteria != null
+            };
+
+            _aggregationService.Augment(remoteEpisode);
+
+            remoteEpisode.CustomFormats = _formatCalculator.ParseCustomFormat(remoteEpisode, remoteEpisode.Release.Size);
+            remoteEpisode.CustomFormatScore = remoteEpisode.Series.QualityProfile?.Value.CalculateCustomFormatScore(remoteEpisode.CustomFormats) ?? 0;
+            remoteEpisode.DownloadAllowed = true;
+
+            return GetDecisionForReport(remoteEpisode, new ReleaseDecisionInformation(pushedRelease, searchCriteria));
         }
 
         private DownloadDecision GetSiteRipDecision(ReleaseInfo report, SiteRipSearchCriteria searchCriteria, bool pushedRelease)

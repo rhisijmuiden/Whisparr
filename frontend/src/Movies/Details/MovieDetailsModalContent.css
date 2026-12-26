@@ -1,0 +1,178 @@
+.headerYear {
+  margin-left: 10px;
+  color: var(--helpTextColor);
+  font-weight: 400;
+}
+
+.body {
+  position: relative;
+  overflow: hidden;
+  padding: 28px 30px 32px;
+  min-height: 100%;
+}
+
+/* The poster itself lights the top of the dialog, dimmed enough for text. */
+.backdrop {
+  position: absolute;
+  top: -80px;
+  right: -80px;
+  left: -80px;
+  height: 460px;
+  opacity: 0.2;
+  pointer-events: none;
+  mask-image: linear-gradient(to bottom, var(--black), transparent);
+}
+
+.backdrop img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+
+  filter: blur(56px) saturate(150%);
+}
+
+.columns {
+  position: relative;
+  display: grid;
+  align-items: start;
+  grid-template-columns: 270px minmax(0, 1fr);
+  gap: 32px;
+}
+
+.poster {
+  border-radius: var(--radiusLarge);
+  box-shadow: var(--elevation2), 0 0 0 1px var(--hairline);
+}
+
+.info {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+
+  min-width: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.monitored {
+  color: var(--brandRose);
+}
+
+.searchStatus {
+  margin-top: -10px;
+  color: var(--helpTextColor);
+  font-size: 13px;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 36px;
+
+  margin: 0;
+}
+
+.facts dt {
+  color: var(--helpTextColor);
+  font-weight: 400;
+  font-size: 13px;
+}
+
+.facts dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.inlineLink {
+  composes: link from '~Components/Link/Link.css';
+
+  border-radius: 4px;
+}
+
+.inlineLink:focus-visible {
+  box-shadow: var(--focusRing);
+}
+
+.overview {
+  margin: 0;
+  max-width: 68ch;
+  white-space: pre-line;
+  line-height: 1.6;
+}
+
+.sectionTitle {
+  margin: 0 0 10px;
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.file {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+
+  padding: 14px 16px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radiusMedium);
+  background-color: var(--surface3);
+}
+
+.fileInfo {
+  min-width: 0;
+  line-height: 1.45;
+}
+
+.fileFacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.path {
+  margin-top: 3px;
+  color: var(--helpTextColor);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.available {
+  margin-top: 2px;
+  color: var(--successColor);
+}
+
+.missing {
+  margin-top: 2px;
+  color: var(--warningColor);
+}
+
+.footer {
+  composes: modalFooter from '~Components/Modal/ModalFooter.css';
+
+  justify-content: space-between;
+}
+
+@media only screen and (max-width: $breakpointSmall) {
+  .body {
+    padding: 18px 16px 24px;
+  }
+
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .poster {
+    margin: 0 auto;
+    width: 52%;
+  }
+
+  .actions button {
+    flex: 1 1 auto;
+    padding: 10px 14px;
+  }
+}

@@ -270,6 +270,7 @@ function SelectEpisodeModalContent(props: SelectEpisodeModalContentProps) {
                       key={item.id}
                       id={item.id}
                       title={item.title}
+                      itemType={item.itemType}
                       actors={item.actors}
                       releaseDate={item.releaseDate}
                       isSelected={selectedState[item.id]}

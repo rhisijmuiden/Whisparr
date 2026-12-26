@@ -16,6 +16,8 @@ namespace NzbDrone.Core.Tv
         Episode Find(int seriesId, int absoluteEpisodeNumber);
         List<Episode> Find(int seriesId, string date);
         Episode FindByExternalId(string externalId);
+        Episode FindMovie(int tvdbId);
+        List<Episode> GetMovies();
         List<Episode> GetEpisodes(int seriesId);
         List<Episode> GetEpisodes(int seriesId, int seasonNumber);
         List<Episode> GetEpisodesBySeriesIds(List<int> seriesIds);
@@ -31,6 +33,7 @@ namespace NzbDrone.Core.Tv
         void ClearFileId(Episode episode, bool unmonitor);
     }
 
+    // Scenes are asked for as "not a movie". With "= Scene" SQLite picks the index on ItemType, and reads nearly every row of the table.
     public class EpisodeRepository : BasicRepository<Episode>, IEpisodeRepository
     {
         private readonly Logger _logger;
@@ -50,13 +53,13 @@ namespace NzbDrone.Core.Tv
 
         public Episode Find(int seriesId, int absoluteEpisodeNumber)
         {
-            return Query(s => s.SeriesId == seriesId && s.AbsoluteEpisodeNumber == absoluteEpisodeNumber)
+            return Query(s => s.SeriesId == seriesId && s.AbsoluteEpisodeNumber == absoluteEpisodeNumber && s.ItemType != EpisodeItemType.Movie)
                         .SingleOrDefault();
         }
 
         public List<Episode> Find(int seriesId, string date)
         {
-            return Query(s => s.SeriesId == seriesId && s.AirDate == date).ToList();
+            return Query(s => s.SeriesId == seriesId && s.AirDate == date && s.ItemType != EpisodeItemType.Movie).ToList();
         }
 
         public Episode FindByExternalId(string externalId)
@@ -64,7 +67,7 @@ namespace NzbDrone.Core.Tv
             // Normalize to lowercase before querying since external IDs are stored lowercase
             externalId = externalId.ToLowerInvariant();
 
-            var episodes = Query(e => e.ExternalId == externalId).ToList();
+            var episodes = Query(e => e.ExternalId == externalId && e.ItemType != EpisodeItemType.Movie).ToList();
 
             if (episodes.Count > 1)
             {
@@ -73,6 +76,18 @@ namespace NzbDrone.Core.Tv
             }
 
             return episodes.SingleOrDefault();
+        }
+
+        public Episode FindMovie(int tvdbId)
+        {
+            return Query(e => e.TvdbId == tvdbId && e.ItemType == EpisodeItemType.Movie).FirstOrDefault();
+        }
+
+        public List<Episode> GetMovies()
+        {
+            // Without the rows of a studio that is being deleted right now
+            return Query(Builder().Join<Episode, Series>((e, s) => e.SeriesId == s.Id)
+                                  .Where<Episode>(e => e.ItemType == EpisodeItemType.Movie));
         }
 
         public List<Episode> GetEpisodes(int seriesId)
@@ -149,9 +164,10 @@ namespace NzbDrone.Core.Tv
 
             if (!includeUnmonitored)
             {
+                // A movie is monitored on its own, the studio can be there for the movie only
                 builder = builder.Where<Episode>(e => e.Monitored == true)
                     .Join<Episode, Series>((l, r) => l.SeriesId == r.Id)
-                    .Where<Series>(e => e.Monitored == true);
+                    .Where<Episode>(e => e.Series.Monitored == true || e.ItemType == EpisodeItemType.Movie);
             }
 
             return Query(builder);
@@ -169,7 +185,7 @@ namespace NzbDrone.Core.Tv
         {
             using (var conn = _database.OpenConnection())
             {
-                conn.Execute("UPDATE \"Episodes\" SET \"Monitored\" = @monitored WHERE \"SeriesId\" = @seriesId AND \"SeasonNumber\" = @seasonNumber AND \"Monitored\" != @monitored",
+                conn.Execute("UPDATE \"Episodes\" SET \"Monitored\" = @monitored WHERE \"SeriesId\" = @seriesId AND \"SeasonNumber\" = @seasonNumber AND \"ItemType\" != 1 AND \"Monitored\" != @monitored",
                     new { seriesId = seriesId, seasonNumber = seasonNumber, monitored = monitored });
             }
         }
@@ -209,11 +225,11 @@ namespace NzbDrone.Core.Tv
         {
             if (_database.DatabaseType == DatabaseType.PostgreSQL)
             {
-                return string.Format("\"Episodes\".\"AirDateUtc\" + make_interval(mins => \"Series\".\"Runtime\") <= '{0}'",
+                return string.Format("(\"Episodes\".\"AirDateUtc\" + make_interval(mins => \"Series\".\"Runtime\") <= '{0}' OR (\"Episodes\".\"ItemType\" = 1 AND \"Episodes\".\"AirDateUtc\" IS NULL))",
                                      currentTime.ToString("yyyy-MM-dd HH:mm:ss"));
             }
 
-            return string.Format("datetime(strftime('%s', \"Episodes\".\"AirDateUtc\") + \"Series\".\"Runtime\" * 60,  'unixepoch') <= '{0}'",
+            return string.Format("(datetime(strftime('%s', \"Episodes\".\"AirDateUtc\") + \"Series\".\"Runtime\" * 60,  'unixepoch') <= '{0}' OR (\"Episodes\".\"ItemType\" = 1 AND \"Episodes\".\"AirDateUtc\" IS NULL))",
                                  currentTime.ToString("yyyy-MM-dd HH:mm:ss"));
         }
 

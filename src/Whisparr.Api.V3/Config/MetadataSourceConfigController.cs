@@ -32,6 +32,8 @@ namespace Whisparr.Api.V3.Config
             resource.StashDbUrl = resource.StashDbUrl.IsNullOrWhiteSpace() ? "https://stashdb.org/graphql" : resource.StashDbUrl.Trim();
             resource.MetadataCacheMinutes = Math.Clamp(resource.MetadataCacheMinutes, 0, 7 * 24 * 60);
 
+            resource.SiteMetadataProvider ??= _configService.SiteMetadataProvider;
+
             if (!StashDbProxy.IsAllowedUrl(resource.StashDbUrl, out _))
             {
                 throw new BadRequestException("The StashDB URL must use https (plain http only for a local stash-box)");

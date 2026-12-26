@@ -83,6 +83,9 @@ namespace NzbDrone.Core.SeriesStats
                              MIN(CASE WHEN ""AirDateUtc"" < @currentDate OR ""Monitored"" = {falseIndicator} THEN NULL ELSE ""AirDateUtc"" END) AS NextAiringString,
                              MAX(CASE WHEN ""AirDateUtc"" >= @currentDate OR ""Monitored"" = {falseIndicator} THEN NULL ELSE ""AirDateUtc"" END) AS PreviousAiringString",
                 parameters)
+
+            // Movies have their own page, they don't count as scenes of the site
+            .Where<Episode>(x => x.ItemType != EpisodeItemType.Movie)
             .GroupBy<Episode>(x => x.SeriesId)
             .GroupBy<Episode>(x => x.SeasonNumber);
         }

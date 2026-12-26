@@ -55,7 +55,7 @@ import {
   fetchQueueDetails,
 } from 'Store/Actions/queueActions';
 import { toggleSeriesMonitored } from 'Store/Actions/seriesActions';
-import createAllSeriesSelector from 'Store/Selectors/createAllSeriesSelector';
+import createAllSitesSelector from 'Store/Selectors/createAllSitesSelector';
 import createCommandsSelector from 'Store/Selectors/createCommandsSelector';
 import sortByProp from 'Utilities/Array/sortByProp';
 import { findCommand, isCommandExecuting } from 'Utilities/Command';
@@ -149,7 +149,7 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
   const dispatch = useDispatch();
 
   const series = useSeries(seriesId);
-  const allSeries = useSelector(createAllSeriesSelector());
+  const allSeries = useSelector(createAllSitesSelector());
 
   const {
     isEpisodesFetching,
@@ -681,7 +681,7 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
                     </span>
                   ) : null}
 
-                  {ratings.value ? (
+                  {ratings?.value ? (
                     <HeartRating
                       rating={ratings.value}
                       votes={ratings.votes}

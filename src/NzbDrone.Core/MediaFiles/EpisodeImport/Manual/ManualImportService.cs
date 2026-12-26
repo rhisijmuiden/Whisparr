@@ -14,6 +14,7 @@ using NzbDrone.Core.Localization;
 using NzbDrone.Core.MediaFiles.EpisodeImport.Aggregation;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.Messaging.Events;
+using NzbDrone.Core.Movies;
 using NzbDrone.Core.Parser;
 using NzbDrone.Core.Parser.Model;
 using NzbDrone.Core.Qualities;
@@ -51,6 +52,7 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Manual
         private readonly ICustomFormatCalculationService _formatCalculator;
         private readonly IEventAggregator _eventAggregator;
         private readonly ILocalizationService _localizationService;
+        private readonly IMovieMatchService _movieMatchService;
         private readonly Logger _logger;
 
         public ManualImportService(IDiskProvider diskProvider,
@@ -68,6 +70,7 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Manual
                                    ICustomFormatCalculationService formatCalculator,
                                    IEventAggregator eventAggregator,
                                    ILocalizationService localizationService,
+                                   IMovieMatchService movieMatchService,
                                    Logger logger)
         {
             _diskProvider = diskProvider;
@@ -85,6 +88,7 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Manual
             _formatCalculator = formatCalculator;
             _eventAggregator = eventAggregator;
             _localizationService = localizationService;
+            _movieMatchService = movieMatchService;
             _logger = logger;
         }
 
@@ -355,6 +359,9 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Manual
                     series = GetSeriesBySceneTitle(Path.GetFileNameWithoutExtension(file), Path.GetFileName(Path.GetDirectoryName(file)));
                 }
 
+                // Last the movies, for files that fit no site or scene
+                series ??= GetSeriesByMovieTitle(file);
+
                 if (series == null)
                 {
                     var relativeParseInfo = Parser.Parser.ParsePath(relativeFile);
@@ -487,6 +494,13 @@ namespace NzbDrone.Core.MediaFiles.EpisodeImport.Manual
         private static string FormatScene(Episode episode)
         {
             return episode.AirDate.IsNotNullOrWhiteSpace() ? $"'{episode.Title}' ({episode.AirDate})" : $"'{episode.Title}'";
+        }
+
+        private Series GetSeriesByMovieTitle(string path)
+        {
+            var library = _movieMatchService.GetLibrary();
+
+            return library == null || library.Empty() ? null : _movieMatchService.MatchLibrary(path, library)?.Match?.Studio;
         }
 
         private Series GetSeriesBySceneTitle(params string[] candidates)

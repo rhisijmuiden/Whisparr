@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useState } from 'react';
+﻿import React, { useCallback, useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import AppState from 'App/State/AppState';
 import FormGroup from 'Components/Form/FormGroup';
@@ -12,6 +12,7 @@ import ModalContent from 'Components/Modal/ModalContent';
 import ModalFooter from 'Components/Modal/ModalFooter';
 import ModalHeader from 'Components/Modal/ModalHeader';
 import { icons, inputTypes, kinds } from 'Helpers/Props';
+import useMovieCount from 'Movies/useMovieCount';
 import { Statistics } from 'Series/Series';
 import useSeries from 'Series/useSeries';
 import { deleteSeries, setDeleteOption } from 'Store/Actions/seriesActions';
@@ -36,6 +37,9 @@ function DeleteSeriesModalContent({
   );
 
   const { episodeFileCount = 0, sizeOnDisk = 0 } = statistics;
+
+  const seriesIds = useMemo(() => [seriesId], [seriesId]);
+  const movieCount = useMovieCount(seriesIds);
 
   const [deleteFiles, setDeleteFiles] = useState(false);
 
@@ -104,6 +108,17 @@ function DeleteSeriesModalContent({
             onChange={handleDeleteFilesChange}
           />
         </FormGroup>
+
+        {movieCount ? (
+          <div className={styles.deleteFilesMessage}>
+            {translate(
+              deleteFiles
+                ? 'DeleteSiteMoviesWithFilesWarning'
+                : 'DeleteSiteMoviesWarning',
+              { count: movieCount }
+            )}
+          </div>
+        ) : null}
 
         {deleteFiles ? (
           <div className={styles.deleteFilesMessage}>

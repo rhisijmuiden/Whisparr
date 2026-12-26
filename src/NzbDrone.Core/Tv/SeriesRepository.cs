@@ -85,11 +85,12 @@ namespace NzbDrone.Core.Tv
                         .FirstOrDefault();
         }
 
+        // Sites that are in the library as a site. A studio that is only there for its movies can still be added.
         public List<int> AllSeriesTvdbIds()
         {
             using (var conn = _database.OpenConnection())
             {
-                return conn.Query<int>("SELECT \"TvdbId\" FROM \"Series\"").ToList();
+                return conn.Query<int>("SELECT \"TvdbId\" FROM \"Series\" WHERE \"MoviesOnly\" = @moviesOnly", new { moviesOnly = false }).ToList();
             }
         }
 
@@ -130,6 +131,14 @@ namespace NzbDrone.Core.Tv
             if (series.Count == 1)
             {
                 return series.First();
+            }
+
+            // A studio that is only there for its movies must not get in the way of the site with the scenes
+            var sites = series.Where(s => !s.MoviesOnly).ToList();
+
+            if (sites.Count == 1)
+            {
+                return sites.First();
             }
 
             throw new MultipleSeriesFoundException(series, "Expected one series, but found {0}. Matching series: {1}", series.Count, string.Join(", ", series));

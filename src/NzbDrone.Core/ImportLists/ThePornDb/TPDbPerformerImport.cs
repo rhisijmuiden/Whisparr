@@ -110,7 +110,7 @@ namespace NzbDrone.Core.ImportLists.TPDb
                     // Check if series exists in local library
                     var localSeries = _seriesService.FindByTvdbId(siteId);
 
-                    if (localSeries != null)
+                    if (localSeries is { MoviesOnly: false })
                     {
                         preview.Title = localSeries.Title;
                         preview.Exists = true;

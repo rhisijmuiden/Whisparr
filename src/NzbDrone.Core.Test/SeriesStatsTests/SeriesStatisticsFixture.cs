@@ -83,6 +83,24 @@ namespace NzbDrone.Core.Test.SeriesStatsTests
         }
 
         [Test]
+        public void should_not_count_movies_as_scenes()
+        {
+            GivenMonitoredEpisode();
+            GivenEpisode();
+
+            _episode.Id = 0;
+            _episode.ItemType = EpisodeItemType.Movie;
+            _episode.EpisodeFileId = 1;
+            GivenEpisode();
+
+            var stats = Subject.SeriesStatistics();
+
+            stats.Should().HaveCount(1);
+            stats.First().TotalEpisodeCount.Should().Be(1);
+            stats.First().EpisodeFileCount.Should().Be(0);
+        }
+
+        [Test]
         public void should_not_have_next_airing_for_episode_with_file()
         {
             GivenEpisodeWithFile();

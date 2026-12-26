@@ -32,6 +32,7 @@ namespace Whisparr.Api.V3.Config
             SharedValidator.RuleFor(c => c.MultiEpisodeStyle).InclusiveBetween(0, 5);
             SharedValidator.RuleFor(c => c.StandardEpisodeFormat).ValidEpisodeFormat();
             SharedValidator.RuleFor(c => c.JavEpisodeFormat).ValidJavEpisodeFormat();
+            SharedValidator.RuleFor(c => c.MovieFormat).ValidMovieFormat();
             SharedValidator.RuleFor(c => c.SeriesFolderFormat).ValidSeriesFolderFormat();
             SharedValidator.RuleFor(c => c.CustomColonReplacementFormat).ValidCustomColonReplacement().When(c => c.ColonReplacementFormat == (int)ColonReplacementFormat.Custom);
         }
@@ -90,6 +91,8 @@ namespace Whisparr.Api.V3.Config
             sampleResource.JavEpisodeExample = nameSpec.JavEpisodeFormat.IsNullOrWhiteSpace()
                 ? null
                 : javEpisodeSampleResult.FileName;
+
+            sampleResource.MovieExample = _filenameSampleService.GetMovieSample(nameSpec).FileName;
 
             sampleResource.SeriesFolderExample = nameSpec.SeriesFolderFormat.IsNullOrWhiteSpace()
                 ? null

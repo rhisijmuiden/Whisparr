@@ -11,6 +11,8 @@ import CalendarPage from 'Calendar/CalendarPage';
 import NotFound from 'Components/NotFound';
 import Switch from 'Components/Router/Switch';
 import Duplicates from 'Duplicates/Duplicates';
+import AddMovie from 'Movies/Add/AddMovie';
+import MovieIndex from 'Movies/MovieIndex';
 import FollowedPerformers from 'Performers/FollowedPerformers';
 import SeriesDetailsPage from 'Series/Details/SeriesDetailsPage';
 import SeriesIndex from 'Series/Index/SeriesIndex';
@@ -72,6 +74,10 @@ function AppRoutes() {
       <Route path="/add/new" component={AddNewSeries} />
 
       <Route path="/add/browse" component={BrowseSites} />
+
+      <Route path="/movies/add" component={AddMovie} />
+
+      <Route path="/movies" component={MovieIndex} />
 
       <Route path="/performers" component={FollowedPerformers} />
 

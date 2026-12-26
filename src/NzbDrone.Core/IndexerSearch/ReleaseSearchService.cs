@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using NLog;
@@ -54,12 +55,17 @@ namespace NzbDrone.Core.IndexerSearch
         {
             var series = _seriesService.GetSeries(episode.SeriesId);
 
+            if (episode.IsMovie)
+            {
+                return await SearchMovie(series, episode, userInvokedSearch, interactiveSearch);
+            }
+
             return await SearchSingle(series, episode, false, userInvokedSearch, interactiveSearch);
         }
 
         public async Task<List<DownloadDecision>> SeasonSearch(int seriesId, int seasonNumber, bool missingOnly, bool monitoredOnly, bool userInvokedSearch, bool interactiveSearch)
         {
-            var episodes = _episodeService.GetEpisodesBySeason(seriesId, seasonNumber);
+            var episodes = _episodeService.GetEpisodesBySeason(seriesId, seasonNumber).Scenes();
 
             if (missingOnly)
             {
@@ -83,15 +89,7 @@ namespace NzbDrone.Core.IndexerSearch
 
             if (episodes.Count == 1)
             {
-                var searchSpec = Get<SingleEpisodeSearchCriteria>(series, episodes, monitoredOnly, userInvokedSearch, interactiveSearch);
-                var episode = episodes.First();
-                searchSpec.ReleaseDate = DateOnly.Parse(episode.AirDate);
-                searchSpec.Performer = episode.Actors.Select(p => p.Name).FirstOrDefault();
-                searchSpec.EpisodeTitle = episode.Title;
-                searchSpec.ExternalId = episode.ExternalId;
-
-                var decisions = await Dispatch(indexer => indexer.Fetch(searchSpec), searchSpec);
-                downloadDecisions.AddRange(decisions);
+                downloadDecisions.AddRange(await SearchSingle(series, episodes.First(), monitoredOnly, userInvokedSearch, interactiveSearch));
             }
             else
             {
@@ -108,7 +106,7 @@ namespace NzbDrone.Core.IndexerSearch
         public async Task<List<DownloadDecision>> SiteRipSearch(int seriesId, bool userInvokedSearch, bool interactiveSearch)
         {
             var series = _seriesService.GetSeries(seriesId);
-            var episodes = _episodeService.GetEpisodeBySeries(seriesId);
+            var episodes = _episodeService.GetEpisodeBySeries(seriesId).Scenes();
 
             var searchSpec = Get<SiteRipSearchCriteria>(series, episodes, false, userInvokedSearch, interactiveSearch);
 
@@ -117,12 +115,28 @@ namespace NzbDrone.Core.IndexerSearch
             return DeDupeDecisions(decisions);
         }
 
+        private async Task<List<DownloadDecision>> SearchMovie(Series series, Episode movie, bool userInvokedSearch, bool interactiveSearch)
+        {
+            var searchSpec = Get<MovieSearchCriteria>(series, new List<Episode> { movie }, false, userInvokedSearch, interactiveSearch);
+
+            var decisions = await Dispatch(indexer => indexer.Fetch(searchSpec), searchSpec);
+
+            return DeDupeDecisions(decisions);
+        }
+
         private async Task<List<DownloadDecision>> SearchSingle(Series series, Episode episode, bool monitoredOnly, bool userInvokedSearch, bool interactiveSearch)
         {
             var downloadDecisions = new List<DownloadDecision>();
 
+            // Releases of scenes carry their date, without one there is nothing to search for or to compare with
+            if (!DateOnly.TryParse(episode.AirDate, CultureInfo.InvariantCulture, out var releaseDate))
+            {
+                _logger.Info("Scene '{0}' of {1} has no release date, it can't be searched", episode.Title, series.Title);
+                return downloadDecisions;
+            }
+
             var searchSpec = Get<SingleEpisodeSearchCriteria>(series, new List<Episode> { episode }, monitoredOnly, userInvokedSearch, interactiveSearch);
-            searchSpec.ReleaseDate = DateOnly.Parse(episode.AirDate);
+            searchSpec.ReleaseDate = releaseDate;
             searchSpec.Performer = episode.Actors.Select(p => p.Name).FirstOrDefault();
             searchSpec.EpisodeTitle = episode.Title;
             searchSpec.ExternalId = episode.ExternalId;

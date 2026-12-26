@@ -15,6 +15,7 @@ namespace NzbDrone.Core.Tv
         List<Series> GetSeries(IEnumerable<int> seriesIds);
         Series AddSeries(Series newSeries);
         List<Series> AddSeries(List<Series> newSeries);
+        Series ConvertToFullSeries(Series series);
         Series FindByTvdbId(int tvdbId);
         Series FindByTitle(string title);
         Series FindByTitle(string title, int year);
@@ -83,6 +84,16 @@ namespace NzbDrone.Core.Tv
             _eventAggregator.PublishEvent(new SeriesImportedEvent(newSeries.Select(s => s.Id).ToList()));
 
             return newSeries;
+        }
+
+        public Series ConvertToFullSeries(Series series)
+        {
+            _seriesRepository.Update(series);
+
+            // Same follow up as a new site: refresh, monitor and search as asked
+            _eventAggregator.PublishEvent(new SeriesAddedEvent(GetSeries(series.Id)));
+
+            return series;
         }
 
         public Series FindByTvdbId(int tvRageId)

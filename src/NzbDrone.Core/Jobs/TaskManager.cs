@@ -19,6 +19,7 @@ using NzbDrone.Core.MediaFiles.WatchFolders;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.MetadataSource.SiteCatalog;
+using NzbDrone.Core.Movies;
 using NzbDrone.Core.Tv.Commands;
 using NzbDrone.Core.Update.Commands;
 
@@ -104,6 +105,12 @@ namespace NzbDrone.Core.Jobs
                     {
                         Interval = 12 * 60,
                         TypeName = typeof(RefreshSeriesCommand).FullName
+                    },
+
+                    new ScheduledTask
+                    {
+                        Interval = 7 * 24 * 60,
+                        TypeName = typeof(RefreshMoviesCommand).FullName
                     },
 
                     new ScheduledTask

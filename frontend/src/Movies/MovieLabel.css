@@ -1,0 +1,15 @@
+.label {
+  display: inline-block;
+  flex: 0 0 auto;
+  margin-left: 6px;
+  padding: 2px 7px;
+  border: 1px solid var(--hairlineStrong);
+  border-radius: 999px;
+  background-color: var(--surface4);
+  color: var(--defaultColor);
+  vertical-align: middle;
+  white-space: nowrap;
+  font-weight: 500;
+  font-size: 11px;
+  line-height: 1.1;
+}

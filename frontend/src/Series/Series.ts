@@ -73,6 +73,7 @@ interface Series extends ModelBase {
   images: Image[];
   imdbId: string;
   monitored: boolean;
+  moviesOnly?: boolean;
   monitorNewItems: MonitorNewItems;
   network: string;
   originalLanguage: Language;

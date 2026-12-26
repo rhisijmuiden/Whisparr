@@ -434,5 +434,19 @@ namespace NzbDrone.Core.Test.TvTests
             _updatedEpisodes.Single().TvdbId.Should().Be(1);
             _insertedEpisodes.Single().TvdbId.Should().Be(3);
         }
+
+        [Test]
+        public void should_keep_a_missing_scene_when_the_library_has_its_file()
+        {
+            var existing = GetEpisodes();
+            existing[3].EpisodeFileId = 12;
+            Mocker.GetMock<IEpisodeService>().Setup(c => c.GetEpisodeBySeries(It.IsAny<int>())).Returns(existing);
+
+            // The source no longer has scenes 3 and 4
+            Subject.RefreshEpisodeInfo(GetSeries(), GetEpisodes().Where((e, i) => i != 3 && i != 4));
+
+            _deletedEpisodes.Should().ContainSingle().Which.Should().Be(existing[4]);
+            _insertedEpisodes.Should().BeEmpty();
+        }
     }
 }

@@ -1,7 +1,7 @@
 import { createSelector } from 'reselect';
 import AppState from 'App/State/AppState';
 import { ImportSeries } from 'App/State/ImportSeriesAppState';
-import createAllSeriesSelector from './createAllSeriesSelector';
+import createAllSitesSelector from './createAllSitesSelector';
 
 function createImportSeriesItemSelector(id: string) {
   return createSelector(
@@ -9,7 +9,7 @@ function createImportSeriesItemSelector(id: string) {
       connectorInput ? connectorInput.id : id,
     (state: AppState) => state.addSeries,
     (state: AppState) => state.importSeries,
-    createAllSeriesSelector(),
+    createAllSitesSelector(),
     (connectorId, addSeries, importSeries, series) => {
       const finalId = id || connectorId;
 
