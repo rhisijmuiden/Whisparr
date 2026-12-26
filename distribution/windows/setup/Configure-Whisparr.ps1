@@ -164,13 +164,10 @@ function Assert-NoLink([string] $path) {
     }
 }
 
-function Assert-TrustedOwner([string] $path, [string] $writer) {
+function Assert-TrustedOwner([string] $path, [string] $writer, [string] $filter = '*') {
     # A new install must not adopt a configuration (with a known API key) that another user prepared.
-    if (-not (Test-Path -LiteralPath $path)) { return }
-    $children = @(Get-ChildItem -LiteralPath $path -Force)
-    if (-not $children) { return }
     $trusted = @('S-1-5-18', 'S-1-5-19', 'S-1-5-32-544', [Security.Principal.WindowsIdentity]::GetCurrent().User.Value, $writer)
-    foreach ($item in @(Get-Item -LiteralPath $path -Force) + $children) {
+    foreach ($item in @(Get-ChildItem -LiteralPath $path -Filter $filter -Force)) {
         $owner = $item.GetAccessControl('Owner').GetOwner([Security.Principal.SecurityIdentifier]).Value
         if ($owner -notin $trusted) {
             $name = try { ([Security.Principal.SecurityIdentifier] $owner).Translate([Security.Principal.NTAccount]).Value } catch { $owner }
@@ -204,7 +201,7 @@ function Assert-Inherits([IO.DirectoryInfo] $folder, [bool] $files) {
     }
 }
 
-function Protect-Folder([string] $path, [string] $writer, [switch] $UsersRead) {
+function Protect-Folder([string] $path, [string] $writer, [switch] $UsersRead, [switch] $CheckOwners) {
     Step "Protecting $path (writer: $(if ($writer) { $writer } else { 'administrators only' }))"
     Assert-NoLink $path
     New-Item -ItemType Directory -Force -Path $path | Out-Null
@@ -221,6 +218,14 @@ function Protect-Folder([string] $path, [string] $writer, [switch] $UsersRead) {
     # Ownership first: an owner can always change the permissions back.
     & icacls.exe $path /setowner '*S-1-5-32-544' /L /Q | Out-Null
     $folder.SetAccessControl($security)
+
+    # From here on nobody else can change the folder, so look (again) at what it is and what is in it.
+    Assert-NoLink $path
+    $acl = $folder.GetAccessControl('Access, Owner')
+    if (-not $acl.AreAccessRulesProtected -or $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne 'S-1-5-32-544') {
+        throw "The permissions of $path could not be set."
+    }
+    if ($CheckOwners) { Assert-TrustedOwner $path $writer }
 
     Remove-Links $folder
     if (@($folder.EnumerateFileSystemInfos()).Count -gt 0) {
@@ -248,9 +253,8 @@ function Protect-WhisparrFolders {
     $writer = Get-RunAccountSid
     Assert-NoLink $DataFolder
     Assert-NoLink $AppFolder
-    $upgrade = (Test-Path 'HKLM:\Software\Whisparr\Setup') -or (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue) -or
-        (Test-Path 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{56C1065D-3523-4025-B76D-6F73F67F7F69}_is1')
-    if (-not $upgrade -and $ownData) { Assert-TrustedOwner $DataFolder $writer }
+    $upgrade = [bool] ((Test-Path 'HKLM:\Software\Whisparr\Setup') -or (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue) -or
+        (Test-Path 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{56C1065D-3523-4025-B76D-6F73F67F7F69}_is1'))
     Enable-OwnershipPrivileges
 
     # Outer folders first: protecting a folder resets everything below it.
@@ -260,18 +264,21 @@ function Protect-WhisparrFolders {
     }
     foreach ($folder in ($folders | Sort-Object { $_.Path.Length })) {
         if ($folder.Own) {
-            Protect-Folder $folder.Path $folder.Writer -UsersRead:$folder.Read
+            Protect-Folder $folder.Path $folder.Writer -UsersRead:$folder.Read -CheckOwners:(-not $upgrade -and $folder.Path -eq $DataFolder)
         } else {
             Write-Warning "$($folder.Path) also holds other files, so its permissions are kept. Other users of this computer may be able to change Whisparr's files there."
             New-Item -ItemType Directory -Force -Path $folder.Path | Out-Null
+            if (-not $upgrade -and $folder.Path -eq $DataFolder) {
+                foreach ($filter in 'config.xml', 'whisparr2.db*') { Assert-TrustedOwner $folder.Path $folder.Writer $filter }
+            }
             if ($folder.Writer) { & icacls.exe $folder.Path /grant "*$($folder.Writer):(OI)(CI)M" /Q | Out-Null }
         }
     }
 
     # The updater replaces the files in bin, so the account needs to write there. The uninstaller runs
     # elevated and is for administrators only.
-    New-EmptyFolder $BinFolder $writer
     New-EmptyFolder (Join-Path $AppFolder 'uninstall') ''
+    New-EmptyFolder $BinFolder $writer # last: until here a failure leaves the old version working
 }
 
 function Set-ConfigValue([xml] $xml, [string] $name, [string] $value) {
