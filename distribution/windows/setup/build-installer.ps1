@@ -13,6 +13,10 @@
 .EXAMPLE
     # Package already built (for example an extracted release zip)
     .\build-installer.ps1 -Version 2.3.0.10 -Source C:\temp\Whisparr
+
+.EXAMPLE
+    # Also write Whisparr.<version>.win-x64.zip, the package the built-in updater downloads
+    .\build-installer.ps1 -Version 2.3.0.10 -Zip
 #>
 [CmdletBinding()]
 param(
@@ -20,7 +24,12 @@ param(
     [string] $Source,
     [string] $OutputDir,
     [string] $ToolsDir = (Join-Path $env:ProgramData 'WhisparrBuild\tools'),
-    [string] $InnoVersion = '7.1.1'
+    [string] $InnoVersion = '7.1.1',
+    # Default update channel of the build: v2 = production, v2-develop = test
+    [ValidateSet('v2', 'v2-develop')] [string] $Branch = 'v2',
+    [switch] $Zip,
+    # Reuse _output\UI from an earlier run
+    [switch] $SkipUi
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,8 +38,17 @@ $ProgressPreference = 'SilentlyContinue'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 if (-not $OutputDir) { $OutputDir = Join-Path $repo '_artifacts' }
 New-Item -ItemType Directory -Force -Path $ToolsDir, $OutputDir | Out-Null
+# ISCC resolves a relative output folder against the .iss file
+$OutputDir = (Resolve-Path $OutputDir).Path
 $start = Get-Date
 function Step($name) { Write-Host ("STEP {0} {1:HH:mm:ss} (+{2}s)" -f $name, (Get-Date), [int]((Get-Date) - $start).TotalSeconds) }
+
+function Test-InnoSetup6 {
+    # whisparr.iss needs 6.7; ISCC.exe itself carries no usable version number.
+    $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1'
+    $installed = (Get-ItemProperty $key -ErrorAction SilentlyContinue).DisplayVersion
+    return [bool] ($installed -and ([version] ($installed -replace '[^\d.].*$', '') -ge [version] '6.7'))
+}
 
 function Get-Iscc {
     $candidates = @(
@@ -38,7 +56,7 @@ function Get-Iscc {
         (Join-Path $ToolsDir 'inno\ISCC.exe'),
         "${env:ProgramFiles}\Inno Setup 7\ISCC.exe",
         "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe",
-        "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+        $(if (Test-InnoSetup6) { "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" })
     ) | Where-Object { $_ -and (Test-Path $_) }
     if ($candidates) { return @($candidates)[0] }
 
@@ -47,6 +65,10 @@ function Get-Iscc {
     $file = if ($InnoVersion -like '6.*') { "innosetup-$InnoVersion.exe" } else { "innosetup-$InnoVersion-x64.exe" }
     $exe = Join-Path $ToolsDir $file
     Invoke-WebRequest "https://github.com/jrsoftware/issrc/releases/download/$tag/$file" -OutFile $exe -UseBasicParsing
+    $signature = Get-AuthenticodeSignature $exe
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Pyrsys|Jordan Russell') {
+        throw "Inno Setup download is not signed by its publisher ($($signature.Status), $($signature.SignerCertificate.Subject))"
+    }
     $p = Start-Process $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CURRENTUSER', '/NOICONS', "/DIR=`"$(Join-Path $ToolsDir 'inno')`"" -Wait -PassThru
     if ($p.ExitCode -ne 0) { throw "Inno Setup install failed ($($p.ExitCode))" }
     return (Join-Path $ToolsDir 'inno\ISCC.exe')
@@ -82,15 +104,17 @@ function Build-Package {
     Use-BuildTools
     Push-Location $repo
     try {
-        Step 'ui'
-        & yarn install --frozen-lockfile --network-timeout 120000 --non-interactive
-        if ($LASTEXITCODE -ne 0) { throw "yarn install failed ($LASTEXITCODE)" }
-        & node node_modules\webpack\bin\webpack.js --config frontend\build\webpack.config.js --env production
-        if ($LASTEXITCODE -ne 0) { throw "webpack failed ($LASTEXITCODE)" }
+        if (-not $SkipUi) {
+            Step 'ui'
+            & yarn install --frozen-lockfile --network-timeout 120000 --non-interactive
+            if ($LASTEXITCODE -ne 0) { throw "yarn install failed ($LASTEXITCODE)" }
+            & node node_modules\webpack\bin\webpack.js --config frontend\build\webpack.config.js --env production
+            if ($LASTEXITCODE -ne 0) { throw "webpack failed ($LASTEXITCODE)" }
+        }
 
         Step 'dotnet'
         & dotnet msbuild -restore src\Whisparr.sln -p:SelfContained=True -p:Configuration=Release -p:Platform=Windows `
-            -p:RuntimeIdentifiers=win-x64 -p:AssemblyVersion=$Version -t:PublishAllRids -v:m -nologo -nodeReuse:false
+            -p:RuntimeIdentifiers=win-x64 -p:AssemblyVersion=$Version -p:AssemblyConfiguration=$Branch -t:PublishAllRids -v:m -nologo -nodeReuse:false
         if ($LASTEXITCODE -ne 0) { throw "dotnet build failed ($LASTEXITCODE)" }
 
         Step 'package'
@@ -116,6 +140,15 @@ if (-not $Source) {
 }
 $Source = (Resolve-Path $Source).Path
 if (-not (Test-Path (Join-Path $Source 'Whisparr.Console.exe'))) { throw "Whisparr.Console.exe not found in $Source" }
+
+if ($Zip) {
+    # Same layout as the other release packages: one Whisparr folder in the root.
+    Step 'zip'
+    $zipFile = Join-Path $OutputDir "Whisparr.$Version.win-x64.zip"
+    if (Test-Path $zipFile) { Remove-Item $zipFile -Force }
+    & "$env:SystemRoot\System32\tar.exe" -a -c -f $zipFile -C (Split-Path $Source) (Split-Path $Source -Leaf)
+    if ($LASTEXITCODE -ne 0) { throw "Creating $zipFile failed ($LASTEXITCODE)" }
+}
 
 $iscc = Get-Iscc
 Step 'installer'

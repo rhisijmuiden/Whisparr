@@ -12,15 +12,27 @@ Test installs also take production releases when those are newer.
 
 ## Publish a release
 
+Actions tab > **Release** > **Run workflow**, pick the channel and leave the version empty for the
+next free number. The workflow (`.github/workflows/release.yml`):
+
+1. builds the Windows installer and `Whisparr.<version>.win-x64.zip` on Windows;
+2. installs an older build, lets it update itself to the new one, reinstalls and uninstalls
+   (`distribution/windows/setup/Test-Installer.ps1`);
+3. builds the Linux and macOS packages;
+4. publishes everything as release `v<version>`, only when all of the above succeeded.
+
+Pull requests that change the packaging run steps 1 to 3 and never publish.
+
+### Without GitHub Actions
+
 ```bash
-distribution/release/publish-release.sh --version 2.3.0.4 --channel production
-distribution/release/publish-release.sh --version 2.3.0.5 --channel test --runtimes "win-x64 linux-x64"
+distribution/release/publish-release.sh --version 2.3.0.13 --channel production
+distribution/release/publish-release.sh --version 2.3.0.14 --channel test --runtimes "win-x64 linux-x64"
 ```
 
-The script stamps the version and branch, publishes the backend for each runtime, builds the UI,
-packages `Whisparr.<version>.<rid>.zip` (Windows) or `.tar.gz` (Linux, macOS), adds the NSIS
-installer when `makensis` and `distribution/windows/setup/whisparr.nsi` exist, and creates the tag
-and release with the `gh` CLI. Use `--build-only` to stop before publishing.
+This stamps the version and branch, builds and packages every runtime and creates the release with
+the `gh` CLI. Use `--build-only` to stop before publishing. The Windows installer has to be built on
+Windows with `distribution/windows/setup/build-installer.ps1` and attached by hand.
 
 Asset names matter: the updater picks the asset by OS (`win`, `linux`, `linux-musl`, `osx`) and
 architecture (`x64`, `arm64`, ...), and verifies the SHA-256 digest GitHub stores for each asset.
