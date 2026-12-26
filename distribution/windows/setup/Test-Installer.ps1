@@ -44,9 +44,13 @@ $server = $null
 function Step($text) { Write-Host ('[{0:HH:mm:ss}] {1}' -f (Get-Date), $text) }
 function Assert($condition, $text) { if (-not $condition) { throw "FAILED: $text" }; Write-Host "  ok: $text" }
 
-function Invoke-Setup($exe, $arguments, $name) {
+function Invoke-Setup($exe, $arguments, $name, [switch] $Refused) {
     $log = Join-Path $work "$name.log"
     $p = Start-Process $exe -ArgumentList (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$log`"") + $arguments) -Wait -PassThru
+    if ($Refused) {
+        Assert ($p.ExitCode -ne 0) "$name is refused (exit code $($p.ExitCode))"
+        return
+    }
     Assert ($p.ExitCode -eq 0) "$name finished (exit code $($p.ExitCode))"
 }
 
@@ -99,9 +103,21 @@ function Assert-Permissions([string] $writer) {
     }
 }
 
+$install = @("/PORT=$Port", '/BIND=local', '/FIREWALL=no', '/STARTMODE=service', '/CHANNEL=production', '/AUTOUPDATE=no')
+$elsewhere = Join-Path $env:SystemDrive 'WhisparrTestElsewhere'
+$shared = Join-Path $env:SystemDrive 'WhisparrTestShared'
+
 try {
+    Step 'Installing over a configuration that another user prepared'
+    New-Item -ItemType Directory $data | Out-Null
+    Set-Content "$data\config.xml" '<Config><ApiKey>0123456789abcdef0123456789abcdef</ApiKey></Config>'
+    & icacls.exe "$data\config.xml" /setowner '*S-1-5-32-545' /Q | Out-Null
+    Invoke-Setup $OldInstaller (@("/DATADIR=`"$data`"") + $install) 'planted' -Refused
+    Assert (-not (Get-Service Whisparr -ErrorAction SilentlyContinue)) 'nothing was installed'
+    Remove-Item $data -Recurse -Force
+
     Step "Installing $OldVersion"
-    Invoke-Setup $OldInstaller @("/DATADIR=`"$data`"", "/PORT=$Port", '/BIND=local', '/FIREWALL=no', '/STARTMODE=service', '/CHANNEL=production', '/AUTOUPDATE=no') 'install'
+    Invoke-Setup $OldInstaller (@("/DATADIR=`"$data`"") + $install) 'install'
     Wait-Version $OldVersion 120
     Assert-Service
     Assert-Permissions 'S-1-5-19'
@@ -182,11 +198,21 @@ try {
     # The rights that versions up to 2.3.0.12 gave, plus a file somebody left behind.
     foreach ($folder in $app, $data) { & icacls.exe $folder /inheritance:e /grant '*S-1-5-32-545:(OI)(CI)M' '*S-1-1-0:(OI)(CI)(IO)M' /Q | Out-Null }
     Set-Content "$app\bin\planted.dll" 'x'
+    # Links to a folder that somebody else controls
+    New-Item -ItemType Directory $elsewhere | Out-Null
+    Set-Content "$elsewhere\unins000.dat" 'x'
+    Remove-Item "$app\uninstall" -Recurse -Force
+    New-Item -ItemType Junction -Path "$app\uninstall" -Target $elsewhere | Out-Null
+    New-Item -ItemType Directory -Force "$data\MediaCover" | Out-Null
+    New-Item -ItemType Junction -Path "$data\MediaCover\planted" -Target $elsewhere | Out-Null
     Invoke-Setup $NewInstaller @() 'upgrade'
     Wait-Version $NewVersion 120
     Assert-Service
     Assert ((Get-Config 'ApiKey') -eq $apiKey) 'the existing data folder is reused'
     Assert (-not (Test-Path "$app\bin\planted.dll")) 'unknown program files are removed'
+    Assert (-not (Get-Item "$app\uninstall" -Force).LinkType) 'the uninstaller is not behind a link'
+    Assert (-not (Test-Path "$data\MediaCover\planted")) 'links in the data folder are removed'
+    Assert ((Get-ChildItem $elsewhere).Name -eq 'unins000.dat') 'the target of the links is untouched'
     Assert-Permissions 'S-1-5-19'
 
     Step 'Switching to Local System'
@@ -203,6 +229,18 @@ try {
     Assert (-not (Get-Service Whisparr -ErrorAction SilentlyContinue)) 'service is removed'
     Assert (-not (Test-Path "$app\bin\Whisparr.exe")) 'program files are removed'
     Assert (Test-Path (Join-Path $data 'whisparr2.db')) 'the database is kept'
+
+    Step 'Sharing a data folder with other files, twice'
+    New-Item -ItemType Directory "$shared\Films" | Out-Null
+    Set-Content "$shared\Films\film.mkv" 'x'
+    $before = (Get-Acl "$shared\Films").GetSecurityDescriptorSddlForm('Owner')
+    foreach ($round in 1, 2) {
+        Invoke-Setup $NewInstaller (@("/DATADIR=`"$shared`"") + $install) "shared$round"
+        Assert (-not (Get-Acl $shared).AreAccessRulesProtected) 'the shared folder keeps inheriting its permissions'
+        Assert ((Get-Acl "$shared\Films").GetSecurityDescriptorSddlForm('Owner') -eq $before) 'the other files keep their owner'
+        Assert ((Get-Service Whisparr).Status -eq 'Running') 'service is running'
+    }
+    Invoke-Setup (Get-ChildItem "$app\uninstall" -Filter 'unins*.exe' | Select-Object -First 1).FullName @() 'uninstall-shared'
     Step 'All tests passed'
 } catch {
     Write-Host "::error::$($_.Exception.Message)"

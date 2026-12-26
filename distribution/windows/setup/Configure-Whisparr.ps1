@@ -43,22 +43,24 @@ $BinFolder = $BinFolder.TrimEnd('\')
 $AppFolder = Split-Path $BinFolder
 
 function Test-OwnFolder([string] $path) {
-    # Never take over a folder that may hold other things, such as D:\ or D:\Media.
+    # Never take over a folder that also holds other things, such as D:\ or D:\Media.
     if ($path -eq (Join-Path $env:ProgramData 'Whisparr')) { return $true }
     if ([IO.Path]::GetPathRoot($path).TrimEnd('\') -eq $path) { return $false }
     if (-not (Test-Path -LiteralPath $path)) { return $true }
-    if (-not (Get-ChildItem -LiteralPath $path -Force | Select-Object -First 1)) { return $true }
-    foreach ($file in 'config.xml', 'whisparr2.db', 'bin\Whisparr.Console.exe') {
-        if (Test-Path -LiteralPath (Join-Path $path $file)) { return $true }
-    }
-    return $false
+    $known = '^(config\.xml.*|whisparr2?\.(db.*|restore)|nlog\.config|whisparr\.pid|logs\.db.*|update_required|logs|UpdateLogs|Backups|MediaCover|asp|Sentry|bin(\..+)?|uninstall|unins\d+\..+)$'
+    return -not (Get-ChildItem -LiteralPath $path -Force | Where-Object { $_.Name -notmatch $known } | Select-Object -First 1)
 }
 
 # Look before the log folder is created below
 $ownData = Test-OwnFolder $DataFolder
 $ownApp = Test-OwnFolder $AppFolder
-New-Item -ItemType Directory -Force -Path (Join-Path $DataFolder 'logs') | Out-Null
-$log = Join-Path $DataFolder 'logs\setup.log'
+if ($Phase -eq 'Lock') {
+    # The data folder can not be trusted yet, so log next to this script (the private folder of the setup).
+    $log = Join-Path $PSScriptRoot 'lock.log'
+} else {
+    New-Item -ItemType Directory -Force -Path (Join-Path $DataFolder 'logs') | Out-Null
+    $log = Join-Path $DataFolder 'logs\setup.log'
+}
 Start-Transcript -Path $log -Append | Out-Null
 
 function Step($text) { Write-Host ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $text) }
@@ -137,11 +139,75 @@ function Get-RunAccountSid {
     Write-Warning 'No signed-in user found: only administrators can run Whisparr.'
 }
 
+function Get-LinkType([IO.FileSystemInfo] $item) {
+    # Only real links: deduplicated and cloud files are reparse points as well.
+    if (-not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return }
+    $type = (Get-Item -LiteralPath $item.FullName -Force).LinkType
+    if ($type -in 'Junction', 'SymbolicLink') { return $type }
+}
+
+function Remove-Links([IO.DirectoryInfo] $folder) {
+    # Somebody could have pointed a sub folder at a place they control. Removes the link, never its target.
+    foreach ($item in @($folder.EnumerateFileSystemInfos())) {
+        if (Get-LinkType $item) {
+            Write-Warning "Removing the link $($item.FullName); the files it points to are kept."
+            if ($item -is [IO.DirectoryInfo]) { [IO.Directory]::Delete($item.FullName, $false) } else { [IO.File]::Delete($item.FullName) }
+        } elseif ($item -is [IO.DirectoryInfo]) {
+            Remove-Links $item
+        }
+    }
+}
+
+function Assert-NoLink([string] $path) {
+    if ((Test-Path -LiteralPath $path) -and (Get-LinkType (Get-Item -LiteralPath $path -Force))) {
+        throw "$path is a link to another folder. Choose the real folder instead, or remove the link."
+    }
+}
+
+function Assert-TrustedOwner([string] $path, [string] $writer) {
+    # A new install must not adopt a configuration (with a known API key) that another user prepared.
+    if (-not (Test-Path -LiteralPath $path)) { return }
+    $children = @(Get-ChildItem -LiteralPath $path -Force)
+    if (-not $children) { return }
+    $trusted = @('S-1-5-18', 'S-1-5-19', 'S-1-5-32-544', [Security.Principal.WindowsIdentity]::GetCurrent().User.Value, $writer)
+    foreach ($item in @(Get-Item -LiteralPath $path -Force) + $children) {
+        $owner = $item.GetAccessControl('Owner').GetOwner([Security.Principal.SecurityIdentifier]).Value
+        if ($owner -notin $trusted) {
+            $name = try { ([Security.Principal.SecurityIdentifier] $owner).Translate([Security.Principal.NTAccount]).Value } catch { $owner }
+            throw "$($item.FullName) was made by another user ($name). Check it, then remove it or make Administrators its owner, and run the setup again."
+        }
+    }
+}
+
+function Enable-OwnershipPrivileges {
+    # Needed for files whose owner denied access to administrators; icacls.exe inherits them.
+    if (-not ('WhisparrSetup.Privileges' -as [type])) {
+        Add-Type -Namespace WhisparrSetup -Name Privileges -MemberDefinition '[DllImport("ntdll.dll")] public static extern int RtlAdjustPrivilege(int privilege, bool enable, bool currentThread, out bool wasEnabled);'
+    }
+    $before = $false
+    foreach ($privilege in 9, 17, 18) { # take ownership, backup, restore
+        [void] [WhisparrSetup.Privileges]::RtlAdjustPrivilege($privilege, $true, $false, [ref] $before)
+    }
+}
+
+function Assert-Inherits([IO.DirectoryInfo] $folder, [bool] $files) {
+    # Every folder, and the files next to config.xml, must have lost their own permissions and owner.
+    foreach ($item in $folder.EnumerateFileSystemInfos()) {
+        $isFolder = $item -is [IO.DirectoryInfo]
+        if (-not $isFolder -and -not $files) { continue }
+        $acl = $item.GetAccessControl('Access, Owner')
+        if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne 'S-1-5-32-544' -or $acl.AreAccessRulesProtected -or
+            $acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]).Count -gt 0 -or (Get-LinkType $item)) {
+            throw "The permissions of $($item.FullName) could not be set."
+        }
+        if ($isFolder) { Assert-Inherits $item $false }
+    }
+}
+
 function Protect-Folder([string] $path, [string] $writer, [switch] $UsersRead) {
     Step "Protecting $path (writer: $(if ($writer) { $writer } else { 'administrators only' }))"
+    Assert-NoLink $path
     New-Item -ItemType Directory -Force -Path $path | Out-Null
-    # Ownership first: an owner can always change the permissions back.
-    & icacls.exe $path /setowner '*S-1-5-32-544' /T /C /L /Q | Out-Null
 
     $sddl = 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
     if ($writer) {
@@ -151,15 +217,41 @@ function Protect-Folder([string] $path, [string] $writer, [switch] $UsersRead) {
     if ($UsersRead) { $sddl += '(A;OICI;0x1200a9;;;BU)' }
     $security = New-Object System.Security.AccessControl.DirectorySecurity
     $security.SetSecurityDescriptorSddlForm($sddl)
-    (New-Object IO.DirectoryInfo $path).SetAccessControl($security)
+    $folder = New-Object IO.DirectoryInfo $path
+    # Ownership first: an owner can always change the permissions back.
+    & icacls.exe $path /setowner '*S-1-5-32-544' /L /Q | Out-Null
+    $folder.SetAccessControl($security)
 
-    if (Get-ChildItem -LiteralPath $path -Force | Select-Object -First 1) {
+    Remove-Links $folder
+    if (@($folder.EnumerateFileSystemInfos()).Count -gt 0) {
+        & icacls.exe "$path\*" /setowner '*S-1-5-32-544' /T /C /L /Q | Out-Null
         & icacls.exe "$path\*" /reset /T /C /L /Q | Out-Null
+        Assert-Inherits $folder $true
     }
+}
+
+function New-EmptyFolder([string] $path, [string] $writer) {
+    # Nothing in here needs to survive, and it may hold a planted program or uninstall log.
+    if (Test-Path -LiteralPath $path) {
+        if (Get-LinkType (Get-Item -LiteralPath $path -Force)) {
+            [IO.Directory]::Delete($path, $false) # the link, not its target
+        } else {
+            Remove-Links (New-Object IO.DirectoryInfo $path)
+            Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Continue
+        }
+        if (Test-Path -LiteralPath $path) { throw "$path could not be emptied. Close the programs that use it and run the setup again." }
+    }
+    Protect-Folder $path $writer -UsersRead
 }
 
 function Protect-WhisparrFolders {
     $writer = Get-RunAccountSid
+    Assert-NoLink $DataFolder
+    Assert-NoLink $AppFolder
+    $upgrade = (Test-Path 'HKLM:\Software\Whisparr\Setup') -or (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue) -or
+        (Test-Path 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{56C1065D-3523-4025-B76D-6F73F67F7F69}_is1')
+    if (-not $upgrade -and $ownData) { Assert-TrustedOwner $DataFolder $writer }
+    Enable-OwnershipPrivileges
 
     # Outer folders first: protecting a folder resets everything below it.
     $folders = @(@{ Path = $DataFolder; Own = $ownData; Writer = $writer; Read = $false })
@@ -171,14 +263,15 @@ function Protect-WhisparrFolders {
             Protect-Folder $folder.Path $folder.Writer -UsersRead:$folder.Read
         } else {
             Write-Warning "$($folder.Path) also holds other files, so its permissions are kept. Other users of this computer may be able to change Whisparr's files there."
+            New-Item -ItemType Directory -Force -Path $folder.Path | Out-Null
             if ($folder.Writer) { & icacls.exe $folder.Path /grant "*$($folder.Writer):(OI)(CI)M" /Q | Out-Null }
         }
     }
 
     # The updater replaces the files in bin, so the account needs to write there. The uninstaller runs
     # elevated and is for administrators only.
-    Protect-Folder $BinFolder $writer -UsersRead
-    Protect-Folder (Join-Path $AppFolder 'uninstall') '' -UsersRead
+    New-EmptyFolder $BinFolder $writer
+    New-EmptyFolder (Join-Path $AppFolder 'uninstall') ''
 }
 
 function Set-ConfigValue([xml] $xml, [string] $name, [string] $value) {
@@ -199,7 +292,7 @@ try {
     if ($Phase -eq 'Lock') {
         Protect-WhisparrFolders
         Step 'Folders are protected'
-        return
+        return # runs the finally block below
     }
 
     # --- config.xml ---------------------------------------------------------------------------
@@ -317,8 +410,13 @@ try {
     Step 'Done'
 } catch {
     Write-Host "ERROR: $($_.Exception.Message)"
+    if ($Phase -eq 'Lock') { [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'lock-error.txt'), $_.Exception.Message) }
     $exitCode = 1
 } finally {
     Stop-Transcript | Out-Null
+    if ($Phase -eq 'Lock' -and $exitCode -eq 0) {
+        New-Item -ItemType Directory -Force -Path (Join-Path $DataFolder 'logs') | Out-Null
+        Get-Content $log | Add-Content (Join-Path $DataFolder 'logs\setup.log')
+    }
 }
 exit $exitCode

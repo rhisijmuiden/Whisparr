@@ -11,7 +11,9 @@ The installer limits the program and data folders to administrators and the acco
 anyone who can change those files (or read the API key in `config.xml`) can run code as that account. To change the
 account or the start mode later, run the installer again so the permissions follow. Open Whisparr through the web
 interface; to look in the data folder, use an administrator account. A data folder that already holds other files
-keeps its own permissions; the installer notes that in `logs\setup.log`.
+keeps its own permissions; the installer notes that in `logs\setup.log`. Links (junctions) inside
+Whisparr's own folders are removed, and the installer refuses a folder that is itself a link or, on a first install,
+data that another Windows user made.
 
 ## Option 2: zip release with PowerShell (recommended for servers)
 
