@@ -38,6 +38,12 @@ import, rename, quality, history and wanted therefore keep working for movies.
   the studio, but does not add scenes. Adding the site the normal way switches it off.
 * ThePornDB ids of scenes and movies are separate number ranges: never look up an id without ItemType.
 * A refresh of a site never touches or deletes its movies.
+* A movie is monitored on its own. Wanted, calendar, RSS and searches include a monitored movie even when its
+  studio is not monitored. Monitoring a site or a year, site searches and site statistics only concern scenes.
+* `SeriesResource.moviesOnly` tells which studios are only there for their movies. `GET /series` returns them too,
+  the UI hides them.
+* A movie without a studio at ThePornDB can't be added (400). A movie without a date gets season 1 and no year.
+* All movies are refreshed weekly. A movie that is gone at ThePornDB stays in the library.
 * Migration 228.
 
 ### API (`/api/v3`)
@@ -70,11 +76,16 @@ use the existing episode calls; `EpisodeResource` gets `itemType` (`scene` / `mo
 
 Title words, year and studio from the file name, folder name as second try. Order: OSHASH at ThePornDB,
 movies in the library, title search at ThePornDB. Automatic import needs the hash, or an exact normalised
-title that fits one movie only and does not contradict the year or the length of the video. Volume and part
-numbers must be equal. Anything less goes to the review queue.
+title that fits one movie only and does not contradict the year (one year difference is fine) or the length of
+the video (skipped when ThePornDB doesn't know it). A title of one word also needs the year, the studio or a known
+length. Volume and part numbers must be equal. Anything less goes to the review queue. The folder name only counts
+when the file is the only video in it, and names with a scene date are never movies.
 
 Watch folder setting `importMovies` (default false): files that match no scene are tried as a movie, and a
-matching movie is added automatically.
+matching movie is added automatically, with the root folder and quality profile of the watch folder. Movies are
+tried before an unknown site is added, otherwise every movie would first pull in its studio with all scenes. An added
+movie becomes monitored once its file is imported. A possible movie that is not in the library is only named in the
+review queue: add it on the Movies page and retry. Candidates in the review queue have an `itemType`.
 
 ### Naming
 
