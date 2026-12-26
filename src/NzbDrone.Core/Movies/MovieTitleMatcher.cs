@@ -50,12 +50,12 @@ namespace NzbDrone.Core.Movies
         private const double MinimumNameOverlap = 0.4;
 
         private static readonly Regex Apostrophe = new Regex(@"['\u0060\u00B4\u2018\u2019]", RegexOptions.Compiled);
-        private static readonly Regex FullDate = new Regex(@"\b((?:19|20)\d{2})[-._ ](?:0[1-9]|1[0-2])[-._ ](?:0[1-9]|[12]\d|3[01])\b", RegexOptions.Compiled);
+        private static readonly Regex FullDate = new Regex(@"\b((?:19|20)[0-9]{2})[-._ ](?:0[1-9]|1[0-2])[-._ ](?:0[1-9]|[12][0-9]|3[01])\b", RegexOptions.Compiled);
         private static readonly Regex Separator = new Regex(@"[^\p{L}\p{Nd}]+", RegexOptions.Compiled);
-        private static readonly Regex YearToken = new Regex(@"^(?:19[3-9]\d|20[0-4]\d)$", RegexOptions.Compiled);
-        private static readonly Regex Number = new Regex(@"^\d{1,3}$", RegexOptions.Compiled);
-        private static readonly Regex JoinedVolume = new Regex(@"^(?:vol|volume|part|pt|episode|chapter)(\d{1,3})$", RegexOptions.Compiled);
-        private static readonly Regex TechnicalToken = new Regex(@"^(?:\d{3,4}[pi]|\d{3,4}x\d{3,4}|[248]k|uhd|fhd|hd|sd|hdr\d*|sdr|\d{1,2}bit|\d{2}fps|dvd|dvd[59r]|dvdrip|dvdscr|hddvd|bdrip|brrip|bdremux|remux|bluray|web|webrip|webdl|hdrip|hdtv|tvrip|vodrip|vhsrip|camrip|[xh]26[45]|hevc|avc|av1|vp9|xvid|divx|mpeg\d?|mp4|mkv|avi|wmv|m4v|aac\d*|ac3|eac3|ddp?\d*|dts|mp3|flac|repack|rerip|proper|nzb|torrent)$", RegexOptions.Compiled);
+        private static readonly Regex YearToken = new Regex(@"^(?:19[3-9][0-9]|20[0-4][0-9])$", RegexOptions.Compiled);
+        private static readonly Regex Number = new Regex(@"^[0-9]{1,3}$", RegexOptions.Compiled);
+        private static readonly Regex JoinedVolume = new Regex(@"^(?:vol|volume|part|pt|episode|chapter)([0-9]{1,3})$", RegexOptions.Compiled);
+        private static readonly Regex TechnicalToken = new Regex(@"^(?:[0-9]{3,4}[pi]|[0-9]{3,4}x[0-9]{3,4}|[248]k|uhd|fhd|hd|sd|hdr[0-9]*|sdr|[0-9]{1,2}bit|[0-9]{2}fps|dvd|dvd[59r]|dvdrip|dvdscr|hddvd|bdrip|brrip|bdremux|remux|bluray|web|webrip|webdl|hdrip|hdtv|tvrip|vodrip|vhsrip|camrip|[xh]26[45]|hevc|avc|av1|vp9|xvid|divx|mpeg[0-9]?|mp4|mkv|avi|wmv|m4v|aac[0-9]*|ac3|eac3|ddp?[0-9]*|dts|mp3|flac|repack|rerip|proper|nzb|torrent)$", RegexOptions.Compiled);
 
         private static readonly HashSet<string> VolumeWords = new HashSet<string> { "vol", "volume", "part", "pt", "episode", "chapter", "no", "nr" };
         private static readonly HashSet<string> Articles = new HashSet<string> { "the", "a", "an" };

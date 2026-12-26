@@ -36,6 +36,8 @@ namespace NzbDrone.Core.MetadataSource.Tpdb
 
                 verifyPage?.Invoke(page);
 
+                var known = items.Count;
+
                 foreach (var item in page.Data)
                 {
                     var id = TpdbJson.ItemId(item) ?? throw new TpdbInvalidAnswerException($"ThePornDB sent an item without a number in {resource}.");
@@ -45,7 +47,8 @@ namespace NzbDrone.Core.MetadataSource.Tpdb
                 total = Math.Max(total, page.Total);
                 lastPage = page.LastPage;
 
-                if (page.Data.Count == 0)
+                // An empty page, or one with nothing new: asking for more pages gives no other answer
+                if (items.Count == known)
                 {
                     break;
                 }

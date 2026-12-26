@@ -7,6 +7,12 @@ namespace NzbDrone.Core.Test.Movies
     [TestFixture]
     public class MovieTitleMatcherFixture
     {
+        [Test]
+        public void should_not_fail_on_digits_of_another_script()
+        {
+            MovieTitleMatcher.GetYear("Foo Bar 201\u0664").Should().BeNull();
+        }
+
         [TestCase("Foo Bar", "Foo Bar")]
         [TestCase("foo.bar", "Foo Bar")]
         [TestCase("Foo_Bar-1080p", "Foo Bar")]

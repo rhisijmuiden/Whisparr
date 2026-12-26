@@ -40,10 +40,13 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             }
         }
 
-        /// <summary>Found by likeness only. Fine for a scene without a file, not for replacing one.</summary>
+        /// <summary>
+        /// Found by likeness only. Fine for a scene without a file, not for replacing one.
+        /// Different movies can have the same title, so a movie title counts as well.
+        /// </summary>
         public static bool IsUncertainScene(string matchedBy)
         {
-            return matchedBy is "TitleWords" or "Performers" or "PerformersPartial";
+            return matchedBy is "TitleWords" or "Performers" or "PerformersPartial" or MovieMatch.ByTitle;
         }
 
         public static int SceneScore(string matchedBy)

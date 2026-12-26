@@ -630,6 +630,20 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
             Mocker.GetMock<IMovieService>().Verify(s => s.SetMonitored(It.IsAny<int>(), It.IsAny<bool>()), Times.Never());
         }
 
+        [TestCase(MovieMatch.ByTitle, WatchFolderItemStatus.NeedsReview)]
+        [TestCase(MovieMatch.ByHash, WatchFolderItemStatus.Imported)]
+        public void should_only_replace_the_file_of_a_movie_when_the_hash_matches(string matchedBy, WatchFolderItemStatus status)
+        {
+            GivenFile("Foo.Bar.mp4");
+            GivenNoMatch();
+            GivenMovie(true, matchedBy).EpisodeFileId = 9;
+
+            Scan();
+
+            _items.Single().Status.Should().Be(status);
+            VerifyImported(status == WatchFolderItemStatus.Imported ? Times.Once() : Times.Never());
+        }
+
         [Test]
         public void should_not_look_for_movies_when_that_is_off()
         {

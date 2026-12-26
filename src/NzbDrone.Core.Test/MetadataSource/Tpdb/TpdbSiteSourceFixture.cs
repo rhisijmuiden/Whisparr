@@ -116,6 +116,18 @@ namespace NzbDrone.Core.Test.MetadataSource.Tpdb
         }
 
         [Test]
+        public void should_stop_when_every_page_is_the_same()
+        {
+            var client = new Mock<ITpdbApiClient>();
+            client.Setup(c => c.GetPage("scenes", It.IsAny<IDictionary<string, string>>(), It.IsAny<int>(), It.IsAny<int>()))
+                  .Returns(() => new TpdbPage { Data = new List<JObject> { new JObject { ["_id"] = 1 } }, LastPage = 5000, Total = 125000, HasTotal = true });
+
+            Assert.Throws<TpdbInvalidAnswerException>(() => client.Object.GetAll("scenes", new Dictionary<string, string>()));
+
+            client.Verify(c => c.GetPage("scenes", It.IsAny<IDictionary<string, string>>(), It.IsAny<int>(), It.IsAny<int>()), Times.Exactly(2));
+        }
+
+        [Test]
         public void should_throw_when_the_total_is_unknown()
         {
             Mocker.GetMock<ITpdbApiClient>()

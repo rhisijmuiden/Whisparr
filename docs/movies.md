@@ -97,6 +97,9 @@ movie becomes monitored once its file is imported. A possible movie that is not 
 review queue: add it on the Movies page and retry. Candidates in the review queue have an `itemType`.
 A scene file of a movies-only studio turns that studio into a site when the watch folder may add sites.
 
+A match on title alone never replaces a movie file that is already in the library, because different movies can
+share a title: that goes to the review queue. Only the video hash replaces a file automatically.
+
 ### Naming
 
 `NamingConfig.MovieFormat`, default `{Movie Title} ({Release Year}) [{Quality Full}]`, below

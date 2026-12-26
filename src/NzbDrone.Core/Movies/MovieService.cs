@@ -147,31 +147,35 @@ namespace NzbDrone.Core.Movies
 
         public void DeleteMovie(int id, bool deleteFiles)
         {
-            var movie = GetMovie(id);
-            var studio = _seriesService.GetSeries(movie.SeriesId);
-
-            if (movie.EpisodeFileId > 0 && _episodeService.GetEpisodesByFileId(movie.EpisodeFileId).All(e => e.Id == movie.Id))
+            // A movie added to this studio meanwhile would lose it
+            lock (_addLock)
             {
-                var file = _mediaFileService.Get(movie.EpisodeFileId);
+                var movie = GetMovie(id);
+                var studio = _seriesService.GetSeries(movie.SeriesId);
 
-                if (deleteFiles)
+                if (movie.EpisodeFileId > 0 && _episodeService.GetEpisodesByFileId(movie.EpisodeFileId).All(e => e.Id == movie.Id))
                 {
-                    _mediaFileDeletionService.DeleteEpisodeFile(studio, file);
+                    var file = _mediaFileService.Get(movie.EpisodeFileId);
+
+                    if (deleteFiles)
+                    {
+                        _mediaFileDeletionService.DeleteEpisodeFile(studio, file);
+                    }
+                    else
+                    {
+                        // Only forget it, the file itself stays where it is
+                        _mediaFileService.Delete(file, DeleteMediaFileReason.NoLinkedEpisodes);
+                    }
                 }
-                else
+
+                _logger.Info("Deleting movie {0} of {1}", movie, studio.Title);
+                _episodeService.DeleteMany(new List<Episode> { movie });
+
+                if (studio.MoviesOnly && !_episodeService.GetEpisodeBySeries(studio.Id).Any())
                 {
-                    // Only forget it, the file itself stays where it is
-                    _mediaFileService.Delete(file, DeleteMediaFileReason.NoLinkedEpisodes);
+                    _logger.Info("Removing studio {0}, it was only there for this movie", studio.Title);
+                    _seriesService.DeleteSeries(new List<int> { studio.Id }, false, false);
                 }
-            }
-
-            _logger.Info("Deleting movie {0} of {1}", movie, studio.Title);
-            _episodeService.DeleteMany(new List<Episode> { movie });
-
-            if (studio.MoviesOnly && !_episodeService.GetEpisodeBySeries(studio.Id).Any())
-            {
-                _logger.Info("Removing studio {0}, it was only there for this movie", studio.Title);
-                _seriesService.DeleteSeries(new List<int> { studio.Id }, false, false);
             }
         }
 
