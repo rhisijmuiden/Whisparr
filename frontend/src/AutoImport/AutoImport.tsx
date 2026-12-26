@@ -64,6 +64,7 @@ interface WatchFolder {
   importMode: ImportMode;
   cleanUpFolders: boolean;
   autoAddSites: boolean;
+  importMovies: boolean;
   autoAddRootFolderPath?: string;
   autoAddQualityProfileId: number;
   autoAddMonitor: MonitorType;
@@ -115,6 +116,7 @@ interface WatchFolderForm {
   importMode: ImportMode;
   cleanUpFolders: boolean;
   autoAddSites: boolean;
+  importMovies: boolean;
   autoAddRootFolderPath?: string;
   autoAddQualityProfileId: number;
   autoAddMonitor: MonitorType;
@@ -131,6 +133,7 @@ const EMPTY_FORM: WatchFolderForm = {
   importMode: 'move',
   cleanUpFolders: true,
   autoAddSites: true,
+  importMovies: false,
   autoAddRootFolderPath: '',
   autoAddQualityProfileId: 0,
   autoAddMonitor: 'existing',
@@ -637,7 +640,18 @@ function AutoImport() {
               />
             </FormGroup>
 
-            {form.autoAddSites ? (
+            <FormGroup>
+              <FormLabel>{translate('WatchFolderImportMovies')}</FormLabel>
+              <FormInputGroup
+                type={inputTypes.CHECK}
+                name="importMovies"
+                value={form.importMovies ?? false}
+                helpText={translate('WatchFolderImportMoviesHelpText')}
+                onChange={handleFormChange}
+              />
+            </FormGroup>
+
+            {form.autoAddSites || form.importMovies ? (
               <>
                 <FormGroup>
                   <FormLabel>{translate('RootFolder')}</FormLabel>
@@ -663,20 +677,20 @@ function AutoImport() {
                     onChange={handleFormChange}
                   />
                 </FormGroup>
-
-                <FormGroup>
-                  <FormLabel>
-                    {translate('WatchFolderAutoAddMonitor')}
-                  </FormLabel>
-                  <FormInputGroup
-                    type={inputTypes.MONITOR_EPISODES_SELECT}
-                    name="autoAddMonitor"
-                    value={form.autoAddMonitor}
-                    helpText={translate('WatchFolderAutoAddMonitorHelpText')}
-                    onChange={handleFormChange}
-                  />
-                </FormGroup>
               </>
+            ) : null}
+
+            {form.autoAddSites ? (
+              <FormGroup>
+                <FormLabel>{translate('WatchFolderAutoAddMonitor')}</FormLabel>
+                <FormInputGroup
+                  type={inputTypes.MONITOR_EPISODES_SELECT}
+                  name="autoAddMonitor"
+                  value={form.autoAddMonitor}
+                  helpText={translate('WatchFolderAutoAddMonitorHelpText')}
+                  onChange={handleFormChange}
+                />
+              </FormGroup>
             ) : null}
 
             <FormGroup>
@@ -803,6 +817,12 @@ function AutoImport() {
                         {translate('WatchFolderAutoAddOn')}
                       </Label>
                     ) : null}
+                    {folder.importMovies ? (
+                      <Label kind={kinds.SUCCESS}>
+                        <Icon name={icons.MOVIES} />{' '}
+                        {translate('WatchFolderImportMoviesOn')}
+                      </Label>
+                    ) : null}
                     <AccessChip
                       ok={folder.exists}
                       label={translate('Exists')}
@@ -893,6 +913,7 @@ function AutoImport() {
                             autoAddQualityProfileId:
                               folder.autoAddQualityProfileId,
                             autoAddMonitor: folder.autoAddMonitor,
+                            importMovies: folder.importMovies,
                             dryRun: folder.dryRun,
                             minimumConfidence: folder.minimumConfidence,
                           });

@@ -29,6 +29,7 @@ interface MissingRowProps {
   actors?: Actor[];
   lastSearchTime?: string;
   title: string;
+  itemType?: string;
   isSelected?: boolean;
   columns: Column[];
   onSelectedChange: (options: SelectStateInputProps) => void;
@@ -49,6 +50,7 @@ function MissingRow({
   actors = [],
   lastSearchTime,
   title,
+  itemType,
   isSelected,
   columns,
   onSelectedChange,
@@ -111,6 +113,7 @@ function MissingRow({
                 seriesId={series.id}
                 episodeEntity="wanted.missing"
                 episodeTitle={title}
+                itemType={itemType}
                 showOpenSeriesButton={true}
               />
             </TableRowCell>

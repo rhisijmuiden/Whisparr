@@ -1,0 +1,23 @@
+.message {
+  margin: 0;
+  line-height: 1.55;
+}
+
+.fileOption {
+  margin-top: 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radiusMedium);
+  background-color: var(--surface3);
+}
+
+.check {
+  display: flex;
+}
+
+.path {
+  margin: 8px 0 0 28px;
+  color: var(--helpTextColor);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

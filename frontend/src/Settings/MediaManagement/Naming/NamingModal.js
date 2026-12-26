@@ -79,6 +79,23 @@ const fileNameTokens = [
   }
 ];
 
+const movieFileNameTokens = [
+  {
+    token: '{Movie Title} ({Release Year}) [{Quality Full}]',
+    example: 'Movie Title (2016) [WEBDL-1080p Proper]'
+  },
+  {
+    token: '{Site Title} - {Movie Title} ({Release Year}) [{Quality Full}]',
+    example: 'Site Title - Movie Title (2016) [WEBDL-1080p Proper]'
+  }
+];
+
+const movieTokens = [
+  { token: '{Movie Title}', example: 'Movie\'s Title' },
+  { token: '{Movie CleanTitle}', example: 'Movies Title' },
+  { token: '{Release Year}', example: '2016' }
+];
+
 const seriesTokens = [
   { token: '{Site Title}', example: 'Site Title\'s' },
   { token: '{Site CleanTitle}', example: 'Site Titles' },
@@ -222,6 +239,7 @@ class NamingModal extends Component {
       isOpen,
       advancedSettings,
       episode,
+      movie,
       additional,
       onInputChange,
       onModalClose
@@ -266,7 +284,7 @@ class NamingModal extends Component {
                 <FieldSet legend={translate('FileNames')}>
                   <div className={styles.groups}>
                     {
-                      fileNameTokens.map(({ token, example }) => {
+                      (movie ? movieFileNameTokens : fileNameTokens).map(({ token, example }) => {
                         return (
                           <NamingOption
                             key={token}
@@ -288,7 +306,32 @@ class NamingModal extends Component {
                 </FieldSet>
             }
 
-            <FieldSet legend={translate('Site')}>
+            {
+              movie &&
+                <FieldSet legend={translate('Movie')}>
+                  <div className={styles.groups}>
+                    {
+                      movieTokens.map(({ token, example }) => {
+                        return (
+                          <NamingOption
+                            key={token}
+                            name={name}
+                            value={value}
+                            token={token}
+                            example={example}
+                            tokenSeparator={tokenSeparator}
+                            tokenCase={tokenCase}
+                            onPress={this.onOptionPress}
+                          />
+                        );
+                      }
+                      )
+                    }
+                  </div>
+                </FieldSet>
+            }
+
+            <FieldSet legend={translate(movie ? 'Studio' : 'Site')}>
               <div className={styles.groups}>
                 {
                   seriesTokens.map(({ token, example }) => {
@@ -506,6 +549,7 @@ NamingModal.propTypes = {
   advancedSettings: PropTypes.bool.isRequired,
   season: PropTypes.bool.isRequired,
   episode: PropTypes.bool.isRequired,
+  movie: PropTypes.bool.isRequired,
   additional: PropTypes.bool.isRequired,
   onInputChange: PropTypes.func.isRequired,
   onModalClose: PropTypes.func.isRequired
@@ -514,6 +558,7 @@ NamingModal.propTypes = {
 NamingModal.defaultProps = {
   season: false,
   episode: false,
+  movie: false,
   additional: false
 };
 

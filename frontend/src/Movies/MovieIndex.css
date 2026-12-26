@@ -1,0 +1,166 @@
+.controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.filters {
+  display: flex;
+  gap: 2px;
+
+  padding: 3px;
+  height: 42px;
+  border-radius: var(--radiusMedium);
+  background-color: var(--inputBackgroundColor);
+  box-shadow: inset 0 0 0 1px var(--inputBorderColor);
+}
+
+.filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--defaultColor);
+  white-space: nowrap;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.filter:hover {
+  background-color: var(--surface3);
+}
+
+.filter:focus-visible,
+.direction:focus-visible {
+  outline: none;
+  box-shadow: var(--focusRing);
+}
+
+.filterSelected,
+.filterSelected:hover {
+  background-color: var(--surface4);
+  box-shadow: inset 0 0 0 1px var(--brandViolet);
+}
+
+.count {
+  color: var(--helpTextColor);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.filterSelected .count {
+  color: var(--defaultColor);
+}
+
+.sort {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sortField {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  margin: 0;
+  font-weight: 400;
+}
+
+.sortLabel {
+  color: var(--helpTextColor);
+  white-space: nowrap;
+}
+
+.sortSelect {
+  composes: select from '~Components/Form/SelectInput.css';
+
+  width: 120px;
+  height: 42px;
+  border-radius: var(--radiusMedium);
+}
+
+.direction {
+  composes: link from '~Components/Link/Link.css';
+
+  flex: 0 0 auto;
+  width: 42px;
+  height: 42px;
+  border-radius: var(--radiusMedium);
+  color: var(--helpTextColor);
+  text-align: center;
+}
+
+.direction:hover {
+  background-color: var(--surface3);
+  color: var(--defaultColor);
+}
+
+.summary {
+  margin: 14px 0 16px;
+  color: var(--helpTextColor);
+  font-size: 13px;
+}
+
+.message {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 12px;
+
+  margin: 9vh auto 0;
+  max-width: 460px;
+  text-align: center;
+  line-height: 1.5;
+}
+
+.message p {
+  margin: 0 0 6px;
+  color: var(--helpTextColor);
+}
+
+.messageIcon {
+  color: var(--helpTextColor);
+}
+
+.messageTitle {
+  margin: 0;
+  letter-spacing: -0.015em;
+  font-weight: 600;
+  font-size: 19px;
+}
+
+@media only screen and (max-width: $breakpointSmall) {
+  .filters,
+  .sort {
+    flex: 1 1 100%;
+  }
+
+  .filters {
+    overflow-x: auto;
+    height: 46px;
+  }
+
+  .filter {
+    justify-content: center;
+    flex: 1 0 auto;
+    gap: 5px;
+
+    padding: 0 8px;
+    font-size: 13px;
+  }
+
+  .sortField {
+    flex: 1 1 auto;
+  }
+
+  .sortSelect {
+    flex: 1 1 auto;
+  }
+}

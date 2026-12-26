@@ -4,5 +4,6 @@ export default interface NamingConfig {
   colonReplacementFormat: number;
   standardEpisodeFormat: string;
   javEpisodeFormat: string;
+  movieFormat: string;
   seriesFolderFormat: string;
 }

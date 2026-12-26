@@ -3,6 +3,7 @@ import React, { Component } from 'react';
 import TableRowCell from 'Components/Table/Cells/TableRowCell';
 import TableSelectCell from 'Components/Table/Cells/TableSelectCell';
 import TableRowButton from 'Components/Table/TableRowButton';
+import MovieLabel from 'Movies/MovieLabel';
 
 class SelectEpisodeRow extends Component {
 
@@ -25,6 +26,7 @@ class SelectEpisodeRow extends Component {
     const {
       id,
       title,
+      itemType,
       releaseDate,
       actors,
       isSelected,
@@ -43,6 +45,7 @@ class SelectEpisodeRow extends Component {
 
         <TableRowCell>
           {title}
+          <MovieLabel itemType={itemType} />
         </TableRowCell>
 
         <TableRowCell>
@@ -62,6 +65,7 @@ class SelectEpisodeRow extends Component {
 SelectEpisodeRow.propTypes = {
   id: PropTypes.number.isRequired,
   title: PropTypes.string.isRequired,
+  itemType: PropTypes.string,
   actors: PropTypes.arrayOf(PropTypes.object).isRequired,
   releaseDate: PropTypes.string.isRequired,
   isSelected: PropTypes.bool,
