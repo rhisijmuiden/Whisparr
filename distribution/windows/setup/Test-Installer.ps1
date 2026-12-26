@@ -6,8 +6,10 @@
     1. installs the old version silently, as a service
     2. serves the new package from a local stand-in for api.github.com and starts "Install update"
        through the API, exactly as the Info screen does
-    3. runs the new installer over it
+    3. runs the new installer over it, also with the loose permissions of older versions and as Local System
     4. uninstalls
+
+    After every step it checks that no other Windows user can change the program or read the API key.
 
     It installs and removes the "Whisparr" service, and temporarily edits the hosts file and trusts a
     self-signed certificate for api.github.com. It refuses to run outside CI unless -Force is given.
@@ -42,9 +44,13 @@ $server = $null
 function Step($text) { Write-Host ('[{0:HH:mm:ss}] {1}' -f (Get-Date), $text) }
 function Assert($condition, $text) { if (-not $condition) { throw "FAILED: $text" }; Write-Host "  ok: $text" }
 
-function Invoke-Setup($exe, $arguments, $name) {
+function Invoke-Setup($exe, $arguments, $name, [switch] $Refused) {
     $log = Join-Path $work "$name.log"
     $p = Start-Process $exe -ArgumentList (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$log`"") + $arguments) -Wait -PassThru
+    if ($Refused) {
+        Assert ($p.ExitCode -ne 0) "$name is refused (exit code $($p.ExitCode))"
+        return
+    }
     Assert ($p.ExitCode -eq 0) "$name finished (exit code $($p.ExitCode))"
 }
 
@@ -69,17 +75,52 @@ function Wait-Version([string] $version, [int] $seconds) {
     Assert ($seen -eq $version) "Whisparr $version answers on port $Port (last seen: $seen)"
 }
 
-function Assert-Service {
+function Assert-Service([string] $account = 'LocalService') {
     $service = Get-CimInstance Win32_Service -Filter "Name='Whisparr'"
     Assert ($service.State -eq 'Running') 'service is running'
-    Assert ($service.StartName -like '*LocalService') "service account is LocalService ($($service.StartName))"
+    Assert ($service.StartName -like "*$account") "service account is $account ($($service.StartName))"
 }
 
+function Assert-Permissions([string] $writer) {
+    # Only administrators, SYSTEM and the service account may change anything, and only they may read the API key.
+    $trusted = @('S-1-5-18', 'S-1-5-32-544', $writer)
+    $writeRights = 0x2 -bor 0x4 -bor 0x40 -bor 0x10000 -bor 0x40000 -bor 0x80000 # write, append, delete child, delete, change permissions, take ownership
+    $uninstaller = (Get-ChildItem "$app\uninstall" -Filter 'unins*.exe' | Select-Object -First 1).FullName
+    foreach ($path in $app, "$app\bin", "$app\bin\Whisparr.Console.exe", "$app\bin\UI\index.html", "$app\uninstall", $uninstaller, $data, "$data\config.xml", "$data\whisparr2.db") {
+        $acl = Get-Acl -LiteralPath $path
+        $secret = $path.StartsWith($data)
+        $wrong = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object {
+                $_.AccessControlType -eq 'Allow' -and $_.IdentityReference.Value -notin $trusted -and
+                ($secret -or ([int] $_.FileSystemRights -band $writeRights))
+            } | ForEach-Object { "$($_.IdentityReference) $($_.FileSystemRights)" })
+        $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
+        if ($owner -notin $trusted) { $wrong += "owner $owner" }
+        Assert (-not $wrong) "no other user can $(if ($secret) { 'read or ' })change $path $($wrong -join ', ')"
+    }
+    foreach ($path in "$app\uninstall", $uninstaller) {
+        $rules = (Get-Acl -LiteralPath $path).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+        Assert (-not ($rules | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-19' })) "the service account can not change $path"
+    }
+}
+
+$install = @("/PORT=$Port", '/BIND=local', '/FIREWALL=no', '/STARTMODE=service', '/CHANNEL=production', '/AUTOUPDATE=no')
+$elsewhere = Join-Path $env:SystemDrive 'WhisparrTestElsewhere'
+$shared = Join-Path $env:SystemDrive 'WhisparrTestShared'
+
 try {
+    Step 'Installing over a configuration that another user prepared'
+    New-Item -ItemType Directory $data | Out-Null
+    Set-Content "$data\config.xml" '<Config><ApiKey>0123456789abcdef0123456789abcdef</ApiKey></Config>'
+    & icacls.exe "$data\config.xml" /setowner '*S-1-5-32-545' /Q | Out-Null
+    Invoke-Setup $OldInstaller (@("/DATADIR=`"$data`"") + $install) 'planted' -Refused
+    Assert (-not (Get-Service Whisparr -ErrorAction SilentlyContinue)) 'nothing was installed'
+    Remove-Item $data -Recurse -Force
+
     Step "Installing $OldVersion"
-    Invoke-Setup $OldInstaller @("/DATADIR=`"$data`"", "/PORT=$Port", '/BIND=local', '/FIREWALL=no', '/STARTMODE=service', '/CHANNEL=production', '/AUTOUPDATE=no') 'install'
+    Invoke-Setup $OldInstaller (@("/DATADIR=`"$data`"") + $install) 'install'
     Wait-Version $OldVersion 120
     Assert-Service
+    Assert-Permissions 'S-1-5-19'
 
     Step 'Starting the api.github.com stand-in'
     $cert = New-SelfSignedCertificate -DnsName 'api.github.com' -CertStoreLocation Cert:\LocalMachine\My -NotAfter (Get-Date).AddDays(1)
@@ -150,21 +191,56 @@ try {
     $servicePid = (Get-CimInstance Win32_Service -Filter "Name='Whisparr'").ProcessId
     $owner = (Get-NetTCPConnection -LocalPort $Port -State Listen | Select-Object -First 1).OwningProcess
     Assert ($owner -eq $servicePid) 'the service itself serves the web interface'
+    Assert-Permissions 'S-1-5-19'
 
     Step "Running the $NewVersion installer over it"
     $apiKey = Get-Config 'ApiKey'
+    # The rights that versions up to 2.3.0.12 gave, plus a file somebody left behind.
+    foreach ($folder in $app, $data) { & icacls.exe $folder /inheritance:e /grant '*S-1-5-32-545:(OI)(CI)M' '*S-1-1-0:(OI)(CI)(IO)M' /Q | Out-Null }
+    Set-Content "$app\bin\planted.dll" 'x'
+    # Links to a folder that somebody else controls
+    New-Item -ItemType Directory $elsewhere | Out-Null
+    Set-Content "$elsewhere\unins000.dat" 'x'
+    Remove-Item "$app\uninstall" -Recurse -Force
+    New-Item -ItemType Junction -Path "$app\uninstall" -Target $elsewhere | Out-Null
+    New-Item -ItemType Directory -Force "$data\MediaCover" | Out-Null
+    New-Item -ItemType Junction -Path "$data\MediaCover\planted" -Target $elsewhere | Out-Null
     Invoke-Setup $NewInstaller @() 'upgrade'
     Wait-Version $NewVersion 120
     Assert-Service
     Assert ((Get-Config 'ApiKey') -eq $apiKey) 'the existing data folder is reused'
+    Assert (-not (Test-Path "$app\bin\planted.dll")) 'unknown program files are removed'
+    Assert (-not (Get-Item "$app\uninstall" -Force).LinkType) 'the uninstaller is not behind a link'
+    Assert (-not (Test-Path "$data\MediaCover\planted")) 'links in the data folder are removed'
+    Assert ((Get-ChildItem $elsewhere).Name -eq 'unins000.dat') 'the target of the links is untouched'
+    Assert-Permissions 'S-1-5-19'
+
+    Step 'Switching to Local System'
+    # This account is allowed to change permissions, so it shows that Whisparr leaves them alone.
+    Invoke-Setup $NewInstaller @('/SERVICEACCOUNT=LocalSystem') 'localsystem'
+    Wait-Version $NewVersion 120
+    Assert-Service 'LocalSystem'
+    Assert-Permissions
 
     Step 'Uninstalling'
-    Invoke-Setup (Get-ChildItem $app -Filter 'unins*.exe' | Select-Object -First 1).FullName @() 'uninstall'
+    Invoke-Setup (Get-ChildItem "$app\uninstall" -Filter 'unins*.exe' | Select-Object -First 1).FullName @() 'uninstall'
     # The uninstaller continues in a copy of itself.
     for ($i = 0; $i -lt 60 -and (Test-Path "$app\bin\Whisparr.exe"); $i++) { Start-Sleep -Seconds 1 }
     Assert (-not (Get-Service Whisparr -ErrorAction SilentlyContinue)) 'service is removed'
     Assert (-not (Test-Path "$app\bin\Whisparr.exe")) 'program files are removed'
     Assert (Test-Path (Join-Path $data 'whisparr2.db')) 'the database is kept'
+
+    Step 'Sharing a data folder with other files, twice'
+    New-Item -ItemType Directory "$shared\Films" | Out-Null
+    Set-Content "$shared\Films\film.mkv" 'x'
+    $before = (Get-Acl "$shared\Films").GetSecurityDescriptorSddlForm('Owner')
+    foreach ($round in 1, 2) {
+        Invoke-Setup $NewInstaller (@("/DATADIR=`"$shared`"") + $install) "shared$round"
+        Assert (-not (Get-Acl $shared).AreAccessRulesProtected) 'the shared folder keeps inheriting its permissions'
+        Assert ((Get-Acl "$shared\Films").GetSecurityDescriptorSddlForm('Owner') -eq $before) 'the other files keep their owner'
+        Assert ((Get-Service Whisparr).Status -eq 'Running') 'service is running'
+    }
+    Invoke-Setup (Get-ChildItem "$app\uninstall" -Filter 'unins*.exe' | Select-Object -First 1).FullName @() 'uninstall-shared'
     Step 'All tests passed'
 } catch {
     Write-Host "::error::$($_.Exception.Message)"

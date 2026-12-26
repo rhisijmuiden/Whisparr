@@ -28,6 +28,8 @@ on:
       - "distribution/windows/setup/**"
       - "src/NzbDrone.Update/**"
       - "src/NzbDrone.Core/Update/**"
+      - "src/NzbDrone.Windows/**"
+      - "src/NzbDrone.Common/EnvironmentInfo/AppFolder*.cs"
 
 concurrency:
   group: release-${{ github.event.pull_request.number || 'publish' }}
@@ -118,6 +120,9 @@ jobs:
 
       - name: Build installer and update package
         run: .\distribution\windows\setup\build-installer.ps1 -Version $env:VERSION -Branch $env:BRANCH -OutputDir _artifacts\release -Zip -SkipUi
+
+      - name: Test folder permissions code
+        run: dotnet test _tests\net10.0\win-x64\publish\Whisparr.Windows.Test.dll --filter "FullyQualifiedName~DiskProviderFixture"
 
       - name: Test install, update and uninstall
         run: >

@@ -54,6 +54,9 @@ AppCopyright=GNU GPL v3
 DefaultDirName={commonappdata}\Whisparr
 UsePreviousAppDir=yes
 DisableDirPage=no
+; Runs elevated, so it lives apart from the files Whisparr itself may change
+UninstallFilesDir={app}\uninstall
+UninstallLogMode=overwrite
 DisableProgramGroupPage=yes
 DisableWelcomePage=no
 DisableReadyPage=no
@@ -89,23 +92,30 @@ SelectDirLabel3=The program files go into a "bin" sub folder of this folder. Whi
 FinishedHeadingLabel=Whisparr is ready
 
 [Dirs]
-Name: "{app}"; Permissions: users-modify
+; Permissions are set by Configure-Whisparr.ps1 -Phase Lock, before any file is copied
+Name: "{app}"
+Name: "{app}\uninstall"; Flags: uninsalwaysuninstall
 
 [InstallDelete]
 ; The bin folder is replaced on every install; data next to it is kept.
-Type: filesandordirs; Name: "{app}\bin"
+; {app}\bin was already emptied by Configure-Whisparr.ps1 -Phase Lock
+; The uninstaller of older versions, now in the uninstall folder
+Type: files; Name: "{app}\unins000.*"
 ; Recreated below when still wanted, so switching start mode or the desktop icon off cleans up.
 Type: files; Name: "{userstartup}\Whisparr.lnk"
 Type: files; Name: "{autodesktop}\Whisparr.lnk"
+Type: files; Name: "{autoprograms}\Whisparr.lnk"
 
 [Files]
 Source: "{#Source}\*"; Excludes: "Whisparr.Update"; DestDir: "{app}\bin"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "Configure-Whisparr.ps1"; Flags: dontcopy
 
 [Icons]
-Name: "{autoprograms}\Whisparr"; Filename: "{app}\bin\Whisparr.exe"; Parameters: "/icon {code:DataArg}"; WorkingDir: "{app}\bin"
+Name: "{autoprograms}\Whisparr"; Filename: "{app}\bin\Whisparr.exe"; Parameters: "/icon {code:DataArg}"; WorkingDir: "{app}\bin"; Check: IsNotServiceMode
 Name: "{autoprograms}\Whisparr web interface"; Filename: "{code:WebUrl}"; IconFilename: "{app}\bin\Whisparr.exe"
-Name: "{autodesktop}\Whisparr"; Filename: "{app}\bin\Whisparr.exe"; Parameters: "/icon {code:DataArg}"; WorkingDir: "{app}\bin"; Check: WantDesktopIcon
+Name: "{autodesktop}\Whisparr"; Filename: "{app}\bin\Whisparr.exe"; Parameters: "/icon {code:DataArg}"; WorkingDir: "{app}\bin"; Check: WantDesktopIcon and IsNotServiceMode
+; A service already runs and only its account may use the data folder, so open the web interface instead
+Name: "{autodesktop}\Whisparr"; Filename: "{code:WebUrl}"; IconFilename: "{app}\bin\Whisparr.exe"; Check: WantDesktopIcon and IsServiceMode
 Name: "{userstartup}\Whisparr"; Filename: "{app}\bin\Whisparr.exe"; Parameters: "{code:DataArg}"; WorkingDir: "{app}\bin"; Check: IsStartupMode
 
 [Registry]
@@ -858,9 +868,20 @@ begin
   Result := S;
 end;
 
+function ConfigureParams(const Phase: String): String;
+begin
+  Result := '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\Configure-Whisparr.ps1') + '"' +
+    ' -Phase ' + Phase +
+    ' -BinFolder "' + ExpandConstant('{app}\bin') + '"' +
+    ' -DataFolder "' + GetDataFolder('') + '"' +
+    ' -StartMode ' + GetStartMode('') +
+    ' -ServiceAccount "' + GetServiceAccountArg + '"';
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code, I: Integer;
+  Error: AnsiString;
 begin
   Result := '';
   { Silent installs never click Next, so check the values here as well. }
@@ -887,11 +908,25 @@ begin
     '-NoProfile -Command "Stop-Service Whisparr -Force -ErrorAction SilentlyContinue; ' +
     'Get-Process Whisparr,Whisparr.Console -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; ' +
     'Start-Sleep -Seconds 2"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+
+  { Before copying anything, so nobody else can slip a file in between. }
+  ExtractTemporaryFile('Configure-Whisparr.ps1');
+  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), ConfigureParams('Lock'), '', SW_HIDE, ewWaitUntilTerminated, Code) then
+    Code := -1;
+  if Code <> 0 then
+  begin
+    Result := 'Whisparr was not installed, because its folders could not be protected against other users (code ' + IntToStr(Code) + ').';
+    if LoadStringFromFile(ExpandConstant('{tmp}\lock-error.txt'), Error) then
+      Result := Result + #13#10#13#10 + UTF8Decode(Error);
+    Log(Result);
+    if ServiceExists then
+      Exec(ExpandConstant('{sys}\sc.exe'), 'start Whisparr', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  Params, Log: String;
+  Params, LogFile: String;
   Code: Integer;
 begin
   if CurStep <> ssPostInstall then
@@ -899,15 +934,10 @@ begin
 
   WizardForm.StatusLabel.Caption := 'Configuring Whisparr and starting it...';
   WizardForm.ProgressGauge.Style := npbstMarquee;
-  ExtractTemporaryFile('Configure-Whisparr.ps1');
-  Params := '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\Configure-Whisparr.ps1') + '"' +
-    ' -BinFolder "' + ExpandConstant('{app}\bin') + '"' +
-    ' -DataFolder "' + GetDataFolder('') + '"' +
+  Params := ConfigureParams('Configure') +
     ' -Port ' + IntToStr(GetPort) +
     ' -BindAddress "' + GetBindAddress + '"' +
-    ' -UrlBase "' + GetUrlBase + '"' +
-    ' -StartMode ' + GetStartMode('') +
-    ' -ServiceAccount "' + GetServiceAccountArg + '"';
+    ' -UrlBase "' + GetUrlBase + '"';
   if TestRadio.Checked then Params := Params + ' -Branch v2-develop' else Params := Params + ' -Branch v2';
   if AutoUpdateCheck.Checked then Params := Params + ' -UpdateAutomatically true' else Params := Params + ' -UpdateAutomatically false';
   if FirewallCheck.Checked then Params := Params + ' -Firewall true' else Params := Params + ' -Firewall false';
@@ -921,10 +951,10 @@ begin
     SetEnvironmentVariable('WHISPARR_SERVICE_PASSWORD', '');
   end;
 
-  Log := AddBackslash(GetDataFolder('')) + 'logs\setup.log';
+  LogFile := AddBackslash(GetDataFolder('')) + 'logs\setup.log';
   if Code <> 0 then
     SuppressibleMsgBox('Whisparr was installed, but applying the settings failed (code ' + IntToStr(Code) + ').' + #13#10 +
-      'Details are in ' + Log, mbError, MB_OK, IDOK);
+      'Details are in ' + LogFile, mbError, MB_OK, IDOK);
 end;
 
 { ---------- uninstall ---------- }
