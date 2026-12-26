@@ -1,0 +1,82 @@
+# Complete movies and the ThePornDB metadata source
+
+Design and API contract. UI text is English only (`en.json`).
+
+## Why
+
+Every video had to be a scene of a site, and all sites and scenes came from
+`api.whisparr.com`. The Whisparr team announced (December 2026) that v2 and its metadata
+server become read-only. So: (A) sites and scenes can come straight from ThePornDB, and
+(B) a complete movie is a first class library item.
+
+## A. Metadata source
+
+Setting `SiteMetadataProvider` (Settings > Metadata Source), enum as camelCase string:
+
+| Value | Behaviour |
+| --- | --- |
+| `automatic` (default) | Whisparr server first; ThePornDB when that server cannot be reached or answers with a server error (not on 404) and a ThePornDB key is set |
+| `whisparr` | Whisparr server only (old behaviour) |
+| `thePornDb` | ThePornDB only |
+
+* `GET https://api.theporndb.net/{sites|scenes|movies}` with `Authorization: Bearer`, paged with
+  `page`/`per_page`, answers `{ data: [], meta: { current_page, last_page, per_page, total } }`.
+* HTTP 429 is retried after `Retry-After` (bounded number of tries and total wait).
+* **A scene list is all or nothing.** `RefreshEpisodeService` deletes scenes that are missing from the
+  answer. If any page fails, or the number of scenes is lower than `meta.total`, throw; never return
+  a partial list.
+* Every returned scene is checked to belong to the asked site, so an ignored query parameter can never
+  put the scenes of the whole database in one site.
+
+## B. Movies
+
+A movie is an `Episode` row with `ItemType = Movie`, below the `Series` row of its studio. Download,
+import, rename, quality, history and wanted therefore keep working for movies.
+
+* `Episodes.ItemType` int not null default 0 (`Scene = 0`, `Movie = 1`).
+* `Series.MoviesOnly` bool not null default false: the studio was added for its movies. A refresh updates
+  the studio, but does not add scenes. Adding the site the normal way switches it off.
+* ThePornDB ids of scenes and movies are separate number ranges: never look up an id without ItemType.
+* A refresh of a site never touches or deletes its movies.
+* Migration 228.
+
+### API (`/api/v3`)
+
+`MovieResource`:
+
+```
+{ id, tpdbId, title, year, releaseDate, overview, runtime, studioId, studioTitle, studioTitleSlug,
+  studioTpdbId, performers: [{ name, image }], images: [{ coverType, url, remoteUrl }],
+  monitored, hasFile, episodeFileId, path, sizeOnDisk, qualityName, inLibrary }
+```
+
+`id` is the episode id, 0 when not in the library. `runtime` is in minutes. `images` has `poster` and/or
+`screenshot`.
+
+| Call | Meaning |
+| --- | --- |
+| `GET /movie` | All movies in the library |
+| `GET /movie/{id}` | One movie, 404 when it is not a movie |
+| `GET /movie/lookup?term=` | Search ThePornDB. `tpdb:123` looks up one id. 400 with a clear message without a key |
+| `POST /movie` | `{ tpdbId, rootFolderPath, qualityProfileId, monitored, searchForMovie }` -> 201 MovieResource. 409 when already there. `rootFolderPath` and `qualityProfileId` are only used when the studio is new |
+| `PUT /movie/{id}` | `{ monitored }` |
+| `DELETE /movie/{id}?deleteFiles=false` | Removes the movie; an empty MoviesOnly studio goes with it |
+| `POST /movie/refresh` | Refreshes metadata of all movies (command `RefreshMovies`) |
+
+Searching for a download reuses `EpisodeSearch` with the movie id. The interactive search and manual import
+use the existing episode calls; `EpisodeResource` gets `itemType` (`scene` / `movie`).
+
+### Matching a file to a movie
+
+Title words, year and studio from the file name, folder name as second try. Order: OSHASH at ThePornDB,
+movies in the library, title search at ThePornDB. Automatic import needs the hash, or an exact normalised
+title that fits one movie only and does not contradict the year or the length of the video. Volume and part
+numbers must be equal. Anything less goes to the review queue.
+
+Watch folder setting `importMovies` (default false): files that match no scene are tried as a movie, and a
+matching movie is added automatically.
+
+### Naming
+
+`NamingConfig.MovieFormat`, default `{Movie Title} ({Release Year}) [{Quality Full}]`, below
+`<studio folder>/Movies/`. Only used when renaming is on.
