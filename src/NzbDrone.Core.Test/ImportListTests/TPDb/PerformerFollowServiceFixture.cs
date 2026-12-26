@@ -1,4 +1,6 @@
+using System.Linq;
 using FluentAssertions;
+using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using NzbDrone.Core.ImportLists.TPDb;
 using NzbDrone.Core.Test.Framework;
@@ -17,7 +19,7 @@ namespace NzbDrone.Core.Test.ImportListTests.TPDb
                 {""_id"":13,""name"":""Old Style"",""image"":""javascript:alert(1)""}
             ]}";
 
-            var results = PerformerFollowService.ParsePerformers(json);
+            var results = PerformerFollowService.ParsePerformers(JObject.Parse(json)["data"].OfType<JObject>());
 
             results.Should().HaveCount(2);
             results[0].Id.Should().Be("8f2c1a6e-0000-4000-8000-000000000001");

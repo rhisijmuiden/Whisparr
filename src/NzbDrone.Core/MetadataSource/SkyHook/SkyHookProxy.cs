@@ -4,11 +4,9 @@ using System.Globalization;
 using System.Linq;
 using System.Net;
 using NLog;
-using NzbDrone.Common.Cloud;
 using NzbDrone.Common.Disk;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Common.Http;
-using NzbDrone.Core.Configuration;
 using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.Languages;
 using NzbDrone.Core.MediaCover;
@@ -21,52 +19,29 @@ namespace NzbDrone.Core.MetadataSource.SkyHook
 {
     public class SkyHookProxy : IProvideSeriesInfo, ISearchForNewSeries, IProvideSiteSummary
     {
-        private readonly IHttpClient _httpClient;
+        private readonly ISiteSource _siteSource;
         private readonly Logger _logger;
         private readonly ISeriesService _seriesService;
-        private readonly IHttpRequestBuilderFactory _requestBuilder;
         private readonly IMetadataResponseCache _cache;
 
         public const string SiteCacheArea = "site";
         public const string SiteSearchCacheArea = "site-search";
 
-        public SkyHookProxy(IHttpClient httpClient,
-                            IWhisparrCloudRequestBuilder requestBuilder,
-                            IConfigFileProvider configFileProvider,
+        public SkyHookProxy(ISiteSource siteSource,
                             ISeriesService seriesService,
                             IMetadataResponseCache cache,
                             Logger logger)
         {
-            _httpClient = httpClient;
+            _siteSource = siteSource;
             _cache = cache;
-            _requestBuilder = requestBuilder.WhisparrMetadata;
             _logger = logger;
             _seriesService = seriesService;
-
-            var metadataUrl = configFileProvider.WhisparrMetadata;
-
-            if (string.IsNullOrEmpty(metadataUrl))
-            {
-                metadataUrl = "https://api.whisparr.com/v3/{route}";
-            }
-            else
-            {
-                if (!metadataUrl.Contains("{route}"))
-                {
-                    metadataUrl = metadataUrl.TrimEnd('/') + "/{route}";
-                }
-            }
-
-            Console.WriteLine($"Final metadata URL: {metadataUrl}");
-
-            _requestBuilder = new HttpRequestBuilder(metadataUrl)
-                .CreateFactory();
         }
 
         public Tuple<Series, List<Episode>> GetSeriesInfo(int tvdbSeriesId)
         {
             // The resource is cached, the mapping runs every time so callers always get their own objects to change.
-            var resource = _cache.Get(SiteCacheArea, tvdbSeriesId.ToString(), () => FetchSite(tvdbSeriesId));
+            var resource = _cache.Get(SiteCacheArea, tvdbSeriesId.ToString(), () => _siteSource.GetSite(tvdbSeriesId));
 
             var episodes = resource.Episodes.Select(MapEpisode);
             var series = MapSeries(resource);
@@ -76,7 +51,7 @@ namespace NzbDrone.Core.MetadataSource.SkyHook
 
         public SiteSummary GetSiteSummary(int tpdbId)
         {
-            return MapSiteSummary(FetchSite(tpdbId));
+            return _siteSource.GetSummary(tpdbId);
         }
 
         public static SiteSummary MapSiteSummary(ShowResource show)
@@ -117,33 +92,6 @@ namespace NzbDrone.Core.MetadataSource.SkyHook
             return null;
         }
 
-        private ShowResource FetchSite(int tvdbSeriesId)
-        {
-            var httpRequest = _requestBuilder.Create()
-                                             .SetSegment("route", "site")
-                                             .Resource(tvdbSeriesId.ToString())
-                                             .Build();
-
-            httpRequest.AllowAutoRedirect = true;
-            httpRequest.SuppressHttpError = true;
-
-            var httpResponse = _httpClient.Get<ShowResource>(httpRequest);
-
-            if (httpResponse.HasHttpError)
-            {
-                if (httpResponse.StatusCode == HttpStatusCode.NotFound)
-                {
-                    throw new SeriesNotFoundException(tvdbSeriesId);
-                }
-                else
-                {
-                    throw new HttpException(httpRequest, httpResponse);
-                }
-            }
-
-            return httpResponse.Resource;
-        }
-
         public List<Series> SearchForNewSeries(string title)
         {
             if (title.IsPathValid(PathValidationType.AnyOs))
@@ -182,20 +130,25 @@ namespace NzbDrone.Core.MetadataSource.SkyHook
 
                 return SearchWithVariants(title);
             }
+            catch (NzbDroneClientException)
+            {
+                // Already says what is wrong, such as a missing ThePornDB key
+                throw;
+            }
             catch (HttpException ex)
             {
                 _logger.Warn(ex);
-                throw new SkyHookException("Search for '{0}' failed. Unable to communicate with SkyHook.", ex, title);
+                throw new SkyHookException("Search for '{0}' failed. Unable to communicate with the metadata source.", ex, title);
             }
             catch (WebException ex)
             {
                 _logger.Warn(ex);
-                throw new SkyHookException("Search for '{0}' failed. Unable to communicate with SkyHook.", ex, title, ex.Message);
+                throw new SkyHookException("Search for '{0}' failed. Unable to communicate with the metadata source.", ex, title, ex.Message);
             }
             catch (Exception ex)
             {
                 _logger.Warn(ex);
-                throw new SkyHookException("Search for '{0}' failed. Invalid response received from SkyHook.", ex, title);
+                throw new SkyHookException("Search for '{0}' failed. Invalid response received from the metadata source.", ex, title);
             }
         }
 
@@ -253,20 +206,7 @@ namespace NzbDrone.Core.MetadataSource.SkyHook
 
         private List<ShowResource> SearchSites(string query)
         {
-            return _cache.Get(SiteSearchCacheArea, query, () => FetchSiteSearch(query));
-        }
-
-        private List<ShowResource> FetchSiteSearch(string query)
-        {
-            var httpRequest = _requestBuilder.Create()
-                                             .SetSegment("route", "site")
-                                             .Resource("search")
-                                             .AddQueryParam("q", query)
-                                             .Build();
-
-            var httpResponse = _httpClient.Get<List<ShowResource>>(httpRequest);
-
-            return httpResponse.Resource ?? new List<ShowResource>();
+            return _cache.Get(SiteSearchCacheArea, query, () => _siteSource.Search(query));
         }
 
         private Series MapSearchResult(ShowResource show)
@@ -321,7 +261,7 @@ namespace NzbDrone.Core.MetadataSource.SkyHook
 
             var seasons = show.Episodes.Select(e => e.Year).Distinct().OrderBy(x => x);
 
-            series.Year = seasons.FirstOrDefault();
+            series.Year = seasons.FirstOrDefault(y => y > 0);
             series.Seasons = seasons.Select(MapSeason).ToList();
             series.Images = show.Images.Select(MapImage).ToList();
             series.Monitored = true;
@@ -381,7 +321,7 @@ namespace NzbDrone.Core.MetadataSource.SkyHook
             episode.Runtime = oracleEpisode.Duration.GetValueOrDefault();
 
             episode.AirDate = oracleEpisode.ReleaseDate;
-            episode.AirDateUtc = DateTime.Parse(episode.AirDate, DateTimeFormatInfo.InvariantInfo, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal);
+            episode.AirDateUtc = ParseReleaseDate(episode.AirDate);
             episode.Actors = oracleEpisode.Credits.Select(MapActors).ToList();
 
             episode.Ratings = new Ratings();
@@ -452,6 +392,8 @@ namespace NzbDrone.Core.MetadataSource.SkyHook
                     return MediaCoverTypes.Fanart;
                 case "clearlogo":
                     return MediaCoverTypes.Clearlogo;
+                case "headshot":
+                    return MediaCoverTypes.Headshot;
                 default:
                     return MediaCoverTypes.Unknown;
             }

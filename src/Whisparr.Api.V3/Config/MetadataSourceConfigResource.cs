@@ -1,10 +1,12 @@
 using NzbDrone.Core.Configuration;
+using NzbDrone.Core.MetadataSource;
 using Whisparr.Http.REST;
 
 namespace Whisparr.Api.V3.Config
 {
     public class MetadataSourceConfigResource : RestResource
     {
+        public SiteMetadataProvider SiteMetadataProvider { get; set; }
         public string TpdbApiKey { get; set; }
         public string StashDbApiKey { get; set; }
         public string StashDbUrl { get; set; }
@@ -19,6 +21,7 @@ namespace Whisparr.Api.V3.Config
         {
             return new MetadataSourceConfigResource
             {
+                SiteMetadataProvider = model.SiteMetadataProvider,
                 TpdbApiKey = model.TpdbApiKey,
                 StashDbApiKey = model.StashDbApiKey,
                 StashDbUrl = model.StashDbUrl,
