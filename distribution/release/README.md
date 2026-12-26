@@ -21,7 +21,7 @@ next free number. The workflow (`.github/workflows/release.yml`):
 3. builds the Linux and macOS packages;
 4. publishes everything as release `v<version>`, only when all of the above succeeded.
 
-Pull requests that change the packaging run steps 1 and 2 and never publish.
+Pull requests that change the packaging run steps 1 to 3 and never publish.
 
 ### Without GitHub Actions
 

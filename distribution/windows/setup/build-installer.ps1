@@ -66,7 +66,9 @@ function Get-Iscc {
     $exe = Join-Path $ToolsDir $file
     Invoke-WebRequest "https://github.com/jrsoftware/issrc/releases/download/$tag/$file" -OutFile $exe -UseBasicParsing
     $signature = Get-AuthenticodeSignature $exe
-    if ($signature.Status -ne 'Valid') { throw "Inno Setup download has no valid signature ($($signature.Status))" }
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Pyrsys|Jordan Russell') {
+        throw "Inno Setup download is not signed by its publisher ($($signature.Status), $($signature.SignerCertificate.Subject))"
+    }
     $p = Start-Process $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CURRENTUSER', '/NOICONS', "/DIR=`"$(Join-Path $ToolsDir 'inno')`"" -Wait -PassThru
     if ($p.ExitCode -ne 0) { throw "Inno Setup install failed ($($p.ExitCode))" }
     return (Join-Path $ToolsDir 'inno\ISCC.exe')

@@ -5,7 +5,7 @@ name: Release
 # updater reads those releases.
 #
 # Start it by hand from the Actions tab (Run workflow). Pull requests that touch the packaging
-# build and test the Windows packages only; nothing is ever published from a pull request.
+# build and test the same packages; nothing is ever published from a pull request.
 
 on:
   workflow_dispatch:
@@ -137,7 +137,6 @@ jobs:
 
   unix:
     needs: prepare
-    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -168,7 +167,8 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: release-unix
-          path: _artifacts/release-*/Whisparr.*
+          # No wildcard folder: upload-artifact would keep it as a sub folder in the artifact.
+          path: _artifacts/release-${{ env.VERSION }}/Whisparr.*
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
@@ -196,6 +196,8 @@ jobs:
         run: |
           set -euo pipefail
           cd packages
+          # Installer, win-x64 zip and five Linux/macOS packages
+          [[ $(find . -maxdepth 1 -name "Whisparr.$VERSION.*" | wc -l) -eq 7 ]] || { echo "::error::Packages are missing"; ls -R; exit 1; }
           sha256sum Whisparr.* > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
