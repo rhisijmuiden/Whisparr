@@ -79,6 +79,13 @@ namespace NzbDrone.Windows.Disk
                 var directoryInfo = new DirectoryInfo(filename);
                 var directorySecurity = directoryInfo.GetAccessControl(AccessControlSections.Access);
 
+                if (directorySecurity.AreAccessRulesProtected)
+                {
+                    // Inheritance was switched off on purpose (the installer does this), so don't open it up again
+                    Logger.Debug("Permissions of {0} are managed explicitly, leaving them alone", filename);
+                    return;
+                }
+
                 var rules = directorySecurity.GetAccessRules(true, false, typeof(SecurityIdentifier));
 
                 if (rules.OfType<FileSystemAccessRule>().Any(acl => acl.AccessControlType == controlType && (acl.FileSystemRights & rights) == rights && acl.IdentityReference.Equals(sid)))

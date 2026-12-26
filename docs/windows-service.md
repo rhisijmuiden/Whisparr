@@ -5,7 +5,13 @@ and keeps its data (database, config, logs) in `C:\ProgramData\Whisparr`.
 
 ## Option 1: installer
 
-Run the Windows installer and pick **Install Windows Service** under *Start automatically*.
+Run the Windows installer and choose to run Whisparr as a Windows service.
+
+The installer limits the program and data folders to administrators and the account Whisparr runs as, because
+anyone who can change those files (or read the API key in `config.xml`) can run code as that account. To change the
+account or the start mode later, run the installer again so the permissions follow. Open Whisparr through the web
+interface; to look in the data folder, use an administrator account. A data folder that already holds other files
+keeps its own permissions; the installer notes that in `logs\setup.log`.
 
 ## Option 2: zip release with PowerShell (recommended for servers)
 
