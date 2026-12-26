@@ -125,5 +125,31 @@ namespace NzbDrone.Core.Test.MetadataSource
             Assert.Throws<HttpException>(() => Select(HttpError(HttpStatusCode.BadGateway), new SeriesNotFoundException(1)));
             ExceptionVerification.ExpectedWarns(1);
         }
+
+        [Test]
+        public void should_fall_back_when_whisparr_sends_a_web_page()
+        {
+            var request = new HttpRequest("https://example.com");
+            var error = new UnexpectedHtmlContentException(new HttpResponse(request, new HttpHeader(), "<html>"));
+
+            Select(error).Should().Be("tpdb");
+            ExceptionVerification.ExpectedWarns(1);
+        }
+
+        [Test]
+        public void should_know_which_source_is_in_use()
+        {
+            Subject.IsUsingThePornDb.Should().BeFalse();
+
+            Select(HttpError(HttpStatusCode.BadGateway));
+            Subject.IsUsingThePornDb.Should().BeTrue();
+
+            Select();
+            Subject.IsUsingThePornDb.Should().BeFalse();
+
+            GivenSetting(SiteMetadataProvider.ThePornDb);
+            Subject.IsUsingThePornDb.Should().BeTrue();
+            ExceptionVerification.ExpectedWarns(1);
+        }
     }
 }

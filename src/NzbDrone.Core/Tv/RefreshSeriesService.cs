@@ -25,6 +25,7 @@ namespace NzbDrone.Core.Tv
         private readonly IProvideSeriesInfo _seriesInfo;
         private readonly IProvideMovieInfo _movieInfo;
         private readonly ISeriesService _seriesService;
+        private readonly IEpisodeService _episodeService;
         private readonly IRefreshEpisodeService _refreshEpisodeService;
         private readonly IEventAggregator _eventAggregator;
         private readonly IDiskScanService _diskScanService;
@@ -37,6 +38,7 @@ namespace NzbDrone.Core.Tv
         public RefreshSeriesService(IProvideSeriesInfo seriesInfo,
                                     IProvideMovieInfo movieInfo,
                                     ISeriesService seriesService,
+                                    IEpisodeService episodeService,
                                     IRefreshEpisodeService refreshEpisodeService,
                                     IEventAggregator eventAggregator,
                                     IDiskScanService diskScanService,
@@ -49,6 +51,7 @@ namespace NzbDrone.Core.Tv
             _seriesInfo = seriesInfo;
             _movieInfo = movieInfo;
             _seriesService = seriesService;
+            _episodeService = episodeService;
             _refreshEpisodeService = refreshEpisodeService;
             _eventAggregator = eventAggregator;
             _diskScanService = diskScanService;
@@ -148,7 +151,17 @@ namespace NzbDrone.Core.Tv
         // A studio that is only there for its movies: without its scenes, and never marked as deleted
         private Series RefreshMovieStudio(Series series)
         {
-            var studio = _movieInfo.HasApiKey ? _movieInfo.GetStudio(series.TvdbId) : null;
+            Series studio = null;
+
+            try
+            {
+                studio = _movieInfo.HasApiKey ? _movieInfo.GetStudio(series.TvdbId) : null;
+            }
+            catch (Exception ex)
+            {
+                // Only decoration, nothing has to wait for it
+                _logger.Warn("Couldn't refresh movie studio {0}: {1}", series.Title, ex.Message);
+            }
 
             if (studio == null)
             {
@@ -171,6 +184,13 @@ namespace NzbDrone.Core.Tv
         private List<Season> UpdateSeasons(Series series, Series seriesInfo)
         {
             var seasons = seriesInfo.Seasons.DistinctBy(s => s.SeasonNumber).ToList();
+
+            // Scenes with a file stay when the source no longer has them, the site page only shows them when their year is there
+            var missingSeasons = series.Seasons.Where(s => seasons.All(n => n.SeasonNumber != s.SeasonNumber))
+                                               .Where(s => _episodeService.GetEpisodesBySeason(series.Id, s.SeasonNumber).Scenes().Any(e => e.HasFile))
+                                               .ToList();
+
+            seasons.AddRange(missingSeasons);
 
             foreach (var season in seasons)
             {
@@ -197,7 +217,7 @@ namespace NzbDrone.Core.Tv
                 }
             }
 
-            return seasons;
+            return seasons.OrderBy(s => s.SeasonNumber).ToList();
         }
 
         private void RescanSeries(Series series, bool isNew, CommandTrigger trigger)

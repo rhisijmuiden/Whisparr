@@ -8,9 +8,11 @@ using NUnit.Framework;
 using NzbDrone.Core.Configuration;
 using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.MediaCover;
+using NzbDrone.Core.MetadataSource.Cache;
 using NzbDrone.Core.MetadataSource.Tpdb;
 using NzbDrone.Core.Movies;
 using NzbDrone.Core.Test.Framework;
+using NzbDrone.Test.Common;
 
 namespace NzbDrone.Core.Test.Movies
 {
@@ -36,6 +38,8 @@ namespace NzbDrone.Core.Test.Movies
         public void Setup()
         {
             Mocker.GetMock<IConfigService>().SetupGet(s => s.TpdbApiKey).Returns("key");
+            Mocker.GetMock<IConfigService>().SetupGet(s => s.MetadataCacheMinutes).Returns(60);
+            Mocker.SetConstant<IMetadataResponseCache>(Mocker.Resolve<MetadataResponseCache>());
         }
 
         private void GivenItem(string json)
@@ -135,6 +139,29 @@ namespace NzbDrone.Core.Test.Movies
 
             Subject.HasApiKey.Should().BeFalse();
             Assert.Throws<NzbDroneClientException>(() => Subject.Search("foo")).Message.Should().Contain("API key");
+        }
+
+        [Test]
+        public void should_refuse_the_details_of_another_movie()
+        {
+            GivenItem(Movie.Replace("1234", "4321"));
+
+            Subject.GetMovie(1234).Should().BeNull();
+            ExceptionVerification.ExpectedWarns(1);
+        }
+
+        [Test]
+        public void should_answer_the_same_question_from_memory()
+        {
+            Mocker.GetMock<ITpdbApiClient>()
+                  .Setup(s => s.GetPage("movies", It.IsAny<IDictionary<string, string>>(), 1, It.IsAny<int>()))
+                  .Returns(() => new TpdbPage { Data = new List<JObject> { JObject.Parse(Movie) } });
+
+            Subject.Search("foo").Clear();
+            Subject.Search("foo").Should().ContainSingle();
+            Subject.Parse("foo");
+
+            Mocker.GetMock<ITpdbApiClient>().Verify(s => s.GetPage("movies", It.IsAny<IDictionary<string, string>>(), 1, It.IsAny<int>()), Times.Exactly(2));
         }
     }
 }

@@ -432,6 +432,8 @@
   "DeleteSiteFolders": "Delete Site Folders",
   "DeleteSiteFoldersHelpText": "Delete the site folders and all their contents",
   "DeleteSiteModalHeader": "Delete - {title}",
+  "DeleteSiteMoviesWarning": "Movies that will also leave the library: {count}. Their files stay on disk.",
+  "DeleteSiteMoviesWithFilesWarning": "Movies that will also be deleted with their files: {count}",
   "DeleteSpecification": "Delete Specification",
   "DeleteSpecificationHelpText": "Are you sure you want to delete specification '{name}'?",
   "DeleteTag": "DeleteTag",

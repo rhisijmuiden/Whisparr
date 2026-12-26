@@ -115,7 +115,7 @@ namespace NzbDrone.Core.MetadataSource.SkyHook
                     try
                     {
                         var existingSeries = _seriesService.FindByTvdbId(tvdbId);
-                        if (existingSeries != null)
+                        if (existingSeries is { MoviesOnly: false })
                         {
                             return new List<Series> { existingSeries };
                         }
@@ -213,7 +213,8 @@ namespace NzbDrone.Core.MetadataSource.SkyHook
         {
             var series = _seriesService.FindByTvdbId(show.ForeignId);
 
-            if (series == null)
+            // A studio that is only there for its movies can still be added as a site, so it is not shown as one we have
+            if (series == null || series.MoviesOnly)
             {
                 series = MapSeries(show);
             }

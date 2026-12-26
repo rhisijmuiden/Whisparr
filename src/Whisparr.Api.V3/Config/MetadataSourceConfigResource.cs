@@ -6,7 +6,8 @@ namespace Whisparr.Api.V3.Config
 {
     public class MetadataSourceConfigResource : RestResource
     {
-        public SiteMetadataProvider SiteMetadataProvider { get; set; }
+        // Null when a client doesn't know this setting yet, then it stays as it is
+        public SiteMetadataProvider? SiteMetadataProvider { get; set; }
         public string TpdbApiKey { get; set; }
         public string StashDbApiKey { get; set; }
         public string StashDbUrl { get; set; }

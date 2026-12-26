@@ -12,6 +12,7 @@ import ModalContent from 'Components/Modal/ModalContent';
 import ModalFooter from 'Components/Modal/ModalFooter';
 import ModalHeader from 'Components/Modal/ModalHeader';
 import { inputTypes, kinds } from 'Helpers/Props';
+import useMovieCount from 'Movies/useMovieCount';
 import Series from 'Series/Series';
 import { bulkDeleteSeries, setDeleteOption } from 'Store/Actions/seriesActions';
 import createAllSeriesSelector from 'Store/Selectors/createAllSeriesSelector';
@@ -36,6 +37,8 @@ function DeleteSeriesModalContent(props: DeleteSeriesModalContentProps) {
   const { addImportListExclusion } = useSelector(selectDeleteOptions);
   const allSeries: Series[] = useSelector(createAllSeriesSelector());
   const dispatch = useDispatch();
+
+  const movieCount = useMovieCount(seriesIds);
 
   const [deleteFiles, setDeleteFiles] = useState(false);
 
@@ -184,6 +187,17 @@ function DeleteSeriesModalContent(props: DeleteSeriesModalContentProps) {
             );
           })}
         </ul>
+
+        {movieCount ? (
+          <div className={styles.deleteFilesMessage}>
+            {translate(
+              deleteFiles
+                ? 'DeleteSiteMoviesWithFilesWarning'
+                : 'DeleteSiteMoviesWarning',
+              { count: movieCount }
+            )}
+          </div>
+        ) : null}
 
         {deleteFiles && !!totalEpisodeFileCount ? (
           <div className={styles.deleteFilesMessage}>

@@ -10,7 +10,7 @@ import {
   queueLookupSeries,
   setImportSeriesValue,
 } from 'Store/Actions/importSeriesActions';
-import createAllSeriesSelector from 'Store/Selectors/createAllSeriesSelector';
+import createAllSitesSelector from 'Store/Selectors/createAllSitesSelector';
 import createDimensionsSelector from 'Store/Selectors/createDimensionsSelector';
 import { CheckInputChanged } from 'typings/inputs';
 import { SelectStateInputProps } from 'typings/props';
@@ -65,7 +65,7 @@ function ImportSeriesTable({
 
   const items = useSelector((state: AppState) => state.importSeries.items);
   const { isSmallScreen } = useSelector(createDimensionsSelector());
-  const allSeries = useSelector(createAllSeriesSelector());
+  const allSeries = useSelector(createAllSitesSelector());
   const [selectState, selectDispatch] = useSelect();
 
   const defaultValues = useRef({

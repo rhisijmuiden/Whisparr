@@ -25,6 +25,9 @@ Setting `SiteMetadataProvider` (Settings > Metadata Source), enum as camelCase s
 * **A scene list is all or nothing.** `RefreshEpisodeService` deletes scenes that are missing from the
   answer. If any page fails, or the number of scenes is lower than `meta.total`, throw; never return
   a partial list.
+* **A scene with a file is never deleted by a refresh**, whatever the source answers. Its year stays too.
+* ThePornDB costs one request per 25 scenes. While it is the source, a scheduled refresh asks for a site once
+  a day, and once a week when the site had no new scene for 90 days. A manual refresh always asks.
 * Every returned scene is checked to belong to the asked site, so an ignored query parameter can never
   put the scenes of the whole database in one site.
 
@@ -41,7 +44,9 @@ import, rename, quality, history and wanted therefore keep working for movies.
 * A movie is monitored on its own. Wanted, calendar, RSS and searches include a monitored movie even when its
   studio is not monitored. Monitoring a site or a year, site searches and site statistics only concern scenes.
 * `SeriesResource.moviesOnly` tells which studios are only there for their movies. `GET /series` returns them too,
-  the UI hides them.
+  the UI hides them in the
+  sites list and the search box, and still offers them as a new site. Deleting a site deletes its movies too, the
+  dialog says how many.
 * A movie without a studio at ThePornDB can't be added (400). A movie without a date gets season 1 and no year.
 * All movies are refreshed weekly. A movie that is gone at ThePornDB stays in the library.
 * Migration 228.
@@ -78,14 +83,19 @@ Title words, year and studio from the file name, folder name as second try. Orde
 movies in the library, title search at ThePornDB. Automatic import needs the hash, or an exact normalised
 title that fits one movie only and does not contradict the year (one year difference is fine) or the length of
 the video (skipped when ThePornDB doesn't know it). A title of one word also needs the year, the studio or a known
-length. Volume and part numbers must be equal. Anything less goes to the review queue. The folder name only counts
+length. A folder name, or a title followed by a performer (often one scene of the movie), needs more than the title
+as well. A movie of unknown length with the same title keeps the match unsure. Volume and part numbers must be equal. Anything less goes to the review queue. The folder name only counts
 when the file is the only video in it, and names with a scene date are never movies.
+
+Answers of ThePornDB are kept in the metadata cache, a file that nobody knows is not asked about again for a day, and
+after 3 failures in a row no movie is looked up for 5 minutes. Such files are tried again later.
 
 Watch folder setting `importMovies` (default false): files that match no scene are tried as a movie, and a
 matching movie is added automatically, with the root folder and quality profile of the watch folder. Movies are
 tried before an unknown site is added, otherwise every movie would first pull in its studio with all scenes. An added
 movie becomes monitored once its file is imported. A possible movie that is not in the library is only named in the
 review queue: add it on the Movies page and retry. Candidates in the review queue have an `itemType`.
+A scene file of a movies-only studio turns that studio into a site when the watch folder may add sites.
 
 ### Naming
 

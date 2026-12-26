@@ -299,7 +299,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
                 {
                     // No site or scene of the library fits. Look for a movie before a site is added,
                     // otherwise every movie file would first add its studio with all of its scenes.
-                    movieMatch = FindInLibrary(file, size) == null ? _movieMatchService.MatchAnywhere(file) : null;
+                    movieMatch = FindInLibrary(file, size) == null ? _movieMatchService.MatchAnywhere(file, watchFolder.Path) : null;
 
                     if (movieMatch?.Match != null)
                     {
@@ -344,7 +344,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
                     return RecordNoSite(item, watchFolder, file, size, lastWrite, now, match, siteProblem, movieMatch);
                 }
 
-                if (match.Series.LastInfoSync == null && match.Series.Added > now - NewSiteRefreshWait)
+                if (!match.Series.MoviesOnly && match.Series.LastInfoSync == null && match.Series.Added > now - NewSiteRefreshWait)
                 {
                     // Scenes of a site that was just added are still being fetched
                     var waiting = Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Waiting, "WatchFolderReasonSiteAdded", match.Series.Title, countAttempt: false);
@@ -388,15 +388,9 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
                 return movieRecord;
             }
 
-            if (siteProblem?.Problem == "WatchFolderReasonSiteLimit")
-            {
-                // The next scan goes on where this one stopped
-                return Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Waiting, siteProblem.Problem, siteProblem.ProblemDetail, countAttempt: false);
-            }
-
             if (siteProblem != null)
             {
-                return Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Failed, siteProblem.Problem, siteProblem.ProblemDetail);
+                return RecordSiteProblem(item, watchFolder, file, size, lastWrite, now, siteProblem);
             }
 
             if (match.HashLookupError != null)
@@ -525,7 +519,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
 
             if (watchFolder.ImportMovies)
             {
-                movieMatch ??= _movieMatchService.MatchAnywhere(file);
+                movieMatch ??= _movieMatchService.MatchAnywhere(file, watchFolder.Path);
 
                 if (movieMatch?.Match != null)
                 {
@@ -556,6 +550,11 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
                     return movieRecord;
                 }
 
+                if (match.Series.MoviesOnly && watchFolder.AutoAddSites && AddScenes(item, watchFolder, file, size, lastWrite, now, match.Series) is { } addedRecord)
+                {
+                    return addedRecord;
+                }
+
                 return Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Rejected, "WatchFolderReasonSiteHasNoScenes", match.Series.Title);
             }
 
@@ -575,6 +574,34 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             }
 
             return Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Rejected, "WatchFolderReasonSceneNotFound", $"{match.Series.Title} ({scenes.Count} scenes)");
+        }
+
+        private WatchFolderItem RecordSiteProblem(WatchFolderItem item, WatchFolder watchFolder, string file, long size, DateTime lastWrite, DateTime now, WatchFolderSiteAddResult siteProblem)
+        {
+            // At the limit the next scan goes on where this one stopped
+            return siteProblem.Problem == "WatchFolderReasonSiteLimit"
+                ? Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Waiting, siteProblem.Problem, siteProblem.ProblemDetail, countAttempt: false)
+                : Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Failed, siteProblem.Problem, siteProblem.ProblemDetail);
+        }
+
+        // A scene of a studio that was only there for its movies: add it as a site, like a site that is not in the library at all
+        private WatchFolderItem AddScenes(WatchFolderItem item, WatchFolder watchFolder, string file, long size, DateTime lastWrite, DateTime now, Series studio)
+        {
+            var added = _siteAdder.TryAddScenes(watchFolder, studio, watchFolder.DryRun);
+
+            if (added?.Problem != null)
+            {
+                return RecordSiteProblem(item, watchFolder, file, size, lastWrite, now, added);
+            }
+
+            if (added?.Series == null)
+            {
+                return null;
+            }
+
+            return watchFolder.DryRun
+                ? Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Preview, "WatchFolderReasonWouldAddSite", studio.Title)
+                : Record(item, watchFolder, file, size, lastWrite, now, WatchFolderItemStatus.Waiting, "WatchFolderReasonSiteAdded", studio.Title, countAttempt: false);
         }
 
         private WatchFolderItem ImportMovie(WatchFolder watchFolder, string file, WatchFolderItem item, long size, DateTime lastWrite, DateTime now, MovieMatch movieMatch)

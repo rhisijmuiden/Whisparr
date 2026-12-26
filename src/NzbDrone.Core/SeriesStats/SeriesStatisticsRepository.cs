@@ -85,7 +85,7 @@ namespace NzbDrone.Core.SeriesStats
                 parameters)
 
             // Movies have their own page, they don't count as scenes of the site
-            .Where<Episode>(x => x.ItemType == EpisodeItemType.Scene)
+            .Where<Episode>(x => x.ItemType != EpisodeItemType.Movie)
             .GroupBy<Episode>(x => x.SeriesId)
             .GroupBy<Episode>(x => x.SeasonNumber);
         }

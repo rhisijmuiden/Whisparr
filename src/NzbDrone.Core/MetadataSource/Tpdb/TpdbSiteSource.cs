@@ -23,7 +23,7 @@ namespace NzbDrone.Core.MetadataSource.Tpdb
     /// </summary>
     public class TpdbSiteSource : ITpdbSiteSource
     {
-        // TODO(DevPiet): works on /movies, not yet confirmed on /scenes. A wrong name is caught by VerifySite
+        // Works on /movies, not yet confirmed on /scenes. A wrong name is caught by VerifySite
         internal const string SiteFilterParameter = "site_id";
 
         private const string SitesResource = "sites";

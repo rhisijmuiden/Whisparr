@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Linq;
 using NLog;
+using NzbDrone.Core.MetadataSource;
 
 namespace NzbDrone.Core.Tv
 {
@@ -11,12 +12,20 @@ namespace NzbDrone.Core.Tv
 
     public class ShouldRefreshSeries : ICheckIfSeriesShouldBeRefreshed
     {
+        // ThePornDB needs one request for every 25 scenes: a site with 5000 scenes is 200 requests, against 1 at the Whisparr server.
+        // So once a day, and once a week for a site without new scenes. Just under a day, because the task runs every 12 hours.
+        private static readonly TimeSpan ThePornDbInterval = TimeSpan.FromHours(20);
+        private static readonly TimeSpan ThePornDbQuietInterval = TimeSpan.FromDays(7);
+        private static readonly TimeSpan QuietAfter = TimeSpan.FromDays(90);
+
         private readonly IEpisodeService _episodeService;
+        private readonly IMetadataSourceSelector _metadataSource;
         private readonly Logger _logger;
 
-        public ShouldRefreshSeries(IEpisodeService episodeService, Logger logger)
+        public ShouldRefreshSeries(IEpisodeService episodeService, IMetadataSourceSelector metadataSource, Logger logger)
         {
             _episodeService = episodeService;
+            _metadataSource = metadataSource;
             _logger = logger;
         }
 
@@ -43,6 +52,12 @@ namespace NzbDrone.Core.Tv
                     return false;
                 }
 
+                if (_metadataSource.IsUsingThePornDb && !IsDueAtThePornDb(series))
+                {
+                    _logger.Trace("Series {0} was refreshed recently enough for ThePornDB, should not be refreshed.", series.Title);
+                    return false;
+                }
+
                 if (series.Status != SeriesStatusType.Ended)
                 {
                     _logger.Trace("Series {0} is not ended, should refresh.", series.Title);
@@ -65,6 +80,14 @@ namespace NzbDrone.Core.Tv
                 _logger.Error(e, "Unable to determine if series should refresh, will try to refresh.");
                 return true;
             }
+        }
+
+        private static bool IsDueAtThePornDb(Series series)
+        {
+            var now = DateTime.UtcNow;
+            var interval = series.LastAired > now - QuietAfter ? ThePornDbInterval : ThePornDbQuietInterval;
+
+            return series.LastInfoSync == null || series.LastInfoSync < now - interval;
         }
     }
 }

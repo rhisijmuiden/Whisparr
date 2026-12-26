@@ -190,7 +190,7 @@ namespace NzbDrone.Core.Test.Movies
             Mocker.GetMock<IVideoHashService>().Setup(s => s.TryComputeHash(It.IsAny<string>())).Returns("abc");
             Mocker.GetMock<IProvideMovieInfo>().Setup(s => s.FindByOsHash("abc")).Returns(new List<MovieInfo> { Info("Whatever", 2011) });
 
-            var match = Subject.MatchAnywhere(GivenPath("random.mp4"));
+            var match = Subject.MatchAnywhere(GivenPath("random.mp4"), _root);
 
             match.MatchedBy.Should().Be(MovieMatch.ByHash);
             match.Match.Info.TpdbId.Should().Be(500);
@@ -204,7 +204,7 @@ namespace NzbDrone.Core.Test.Movies
             Mocker.GetMock<IVideoHashService>().Setup(s => s.TryComputeHash(It.IsAny<string>())).Returns("abc");
             Mocker.GetMock<IProvideMovieInfo>().Setup(s => s.FindByOsHash("abc")).Returns(new List<MovieInfo> { Info("Foo Bar", 2011) });
 
-            Subject.MatchAnywhere(GivenPath("random.mp4")).Match.Movie.Should().Be(movie);
+            Subject.MatchAnywhere(GivenPath("random.mp4"), _root).Match.Movie.Should().Be(movie);
         }
 
         [Test]
@@ -212,7 +212,7 @@ namespace NzbDrone.Core.Test.Movies
         {
             Mocker.GetMock<IProvideMovieInfo>().Setup(s => s.Parse("foo bar 2 2011")).Returns(new List<MovieInfo> { Info("Foo Bar 2", 2011), Info("Foo Bar", 2010, id: 501) });
 
-            var match = Subject.MatchAnywhere(GivenPath("Foo.Bar.2.2011.DVDRip.mp4"));
+            var match = Subject.MatchAnywhere(GivenPath("Foo.Bar.2.2011.DVDRip.mp4"), _root);
 
             match.Match.Info.TpdbId.Should().Be(500);
             match.MatchedBy.Should().Be(MovieMatch.ByTitle);
@@ -223,7 +223,7 @@ namespace NzbDrone.Core.Test.Movies
         {
             Mocker.GetMock<IProvideMovieInfo>().Setup(s => s.Search(It.IsAny<string>())).Returns(new List<MovieInfo> { Info("Foo Bar Baz Again", 2011) });
 
-            var match = Subject.MatchAnywhere(GivenPath("Foo.Bar.Baz.2011.mp4"));
+            var match = Subject.MatchAnywhere(GivenPath("Foo.Bar.Baz.2011.mp4"), _root);
 
             match.Match.Should().BeNull();
             match.Candidates.Should().ContainSingle();
@@ -234,7 +234,7 @@ namespace NzbDrone.Core.Test.Movies
         {
             Mocker.GetMock<IProvideMovieInfo>().Setup(s => s.Parse(It.IsAny<string>())).Throws(new Exception("down"));
 
-            var match = Subject.MatchAnywhere(GivenPath("Foo.Bar.2011.mp4"));
+            var match = Subject.MatchAnywhere(GivenPath("Foo.Bar.2011.mp4"), _root);
 
             match.Match.Should().BeNull();
             match.LookupError.Should().Be("down");
@@ -245,10 +245,10 @@ namespace NzbDrone.Core.Test.Movies
         public void should_not_ask_about_short_videos_and_scenes()
         {
             GivenRuntime(8);
-            Subject.MatchAnywhere(GivenPath("Foo.Bar.2011.mp4"));
+            Subject.MatchAnywhere(GivenPath("Foo.Bar.2011.mp4"), _root);
 
             GivenRuntime(30);
-            Subject.MatchAnywhere(GivenPath("Site.24.05.01.Foo.Bar.mp4"));
+            Subject.MatchAnywhere(GivenPath("Site.24.05.01.Foo.Bar.mp4"), _root);
 
             Mocker.GetMock<IProvideMovieInfo>().Verify(s => s.Parse(It.IsAny<string>()), Times.Never());
             Mocker.GetMock<IProvideMovieInfo>().Verify(s => s.Search(It.IsAny<string>()), Times.Never());
@@ -260,8 +260,83 @@ namespace NzbDrone.Core.Test.Movies
             GivenMovie("Foo Bar", 2011);
             Mocker.GetMock<IProvideMovieInfo>().SetupGet(s => s.HasApiKey).Returns(false);
 
-            Subject.MatchAnywhere(GivenPath("Foo.Bar.2011.mp4")).Match.Should().NotBeNull();
+            Subject.MatchAnywhere(GivenPath("Foo.Bar.2011.mp4"), _root).Match.Should().NotBeNull();
             Mocker.GetMock<IProvideMovieInfo>().Verify(s => s.FindByOsHash(It.IsAny<string>()), Times.Never());
+        }
+
+        [Test]
+        public void should_not_ignore_a_movie_of_unknown_length_with_the_same_title()
+        {
+            GivenMovie("Foo Bar", 2005, 120);
+            GivenMovie("Foo Bar", 2015);
+
+            var match = MatchLibrary(GivenPath("Foo Bar.mp4"), 120);
+
+            match.Match.Should().BeNull("it can be either of them");
+            match.Candidates.Should().HaveCount(2);
+        }
+
+        [TestCase(0, false)]
+        [TestCase(120, true)]
+        public void should_want_the_right_length_when_the_file_names_a_performer(int movieRuntime, bool expected)
+        {
+            GivenMovie("Foo Bar", 2011, movieRuntime).Actors = new List<Actor> { new Actor { Name = "Jane Doe" } };
+
+            var match = MatchLibrary(GivenPath("Foo Bar - Jane Doe (2011).mp4"), 120);
+
+            (match.Match != null).Should().Be(expected);
+            (match.Match ?? match.Candidates.Single()).Title.Should().Be("Foo Bar");
+        }
+
+        [Test]
+        public void should_want_more_than_a_folder_name()
+        {
+            GivenMovie("Foo Bar", 2011);
+
+            var match = MatchLibrary(GivenPath("Foo Bar", "abc123.mp4"), 120);
+
+            match.Match.Should().BeNull();
+            match.Candidates.Should().ContainSingle();
+        }
+
+        [Test]
+        public void should_ignore_a_long_list_as_answer_to_a_hash()
+        {
+            Mocker.GetMock<IVideoHashService>().Setup(s => s.TryComputeHash(It.IsAny<string>())).Returns("abc");
+            Mocker.GetMock<IProvideMovieInfo>().Setup(s => s.FindByOsHash("abc")).Returns(Enumerable.Range(1, 25).Select(i => Info($"Movie {i}", 2011, id: i)).ToList());
+
+            var match = Subject.MatchAnywhere(GivenPath("random thing.mp4"), _root);
+
+            match.Match.Should().BeNull();
+            match.Candidates.Should().BeEmpty();
+        }
+
+        [Test]
+        public void should_not_ask_twice_about_a_file_nobody_knows()
+        {
+            var path = GivenPath("Foo.Bar.2011.mp4");
+
+            Subject.MatchAnywhere(path, _root);
+            Subject.MatchAnywhere(path, _root);
+
+            Mocker.GetMock<IProvideMovieInfo>().Verify(s => s.Search(It.IsAny<string>()), Times.Once(), "the name of the watch folder is no title");
+
+            GivenMovie("Foo Bar", 2011);
+            Subject.MatchAnywhere(path, _root).Match.Should().NotBeNull("the library is always looked at");
+        }
+
+        [Test]
+        public void should_stop_asking_for_a_while_after_three_failures()
+        {
+            Mocker.GetMock<IProvideMovieInfo>().Setup(s => s.Search(It.IsAny<string>())).Throws(new InvalidOperationException("status 429"));
+
+            for (var i = 0; i < 6; i++)
+            {
+                Subject.MatchAnywhere(GivenPath($"Foo.Bar.{i + 2}.2011.mp4"), _root).LookupError.Should().Be("status 429");
+            }
+
+            Mocker.GetMock<IProvideMovieInfo>().Verify(s => s.Search(It.IsAny<string>()), Times.Exactly(3));
+            ExceptionVerification.ExpectedWarns(4);
         }
     }
 }

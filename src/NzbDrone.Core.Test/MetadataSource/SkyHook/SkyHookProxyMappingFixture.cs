@@ -10,6 +10,7 @@ using NzbDrone.Core.MetadataSource.SkyHook;
 using NzbDrone.Core.MetadataSource.SkyHook.Resource;
 using NzbDrone.Core.MetadataSource.Tpdb;
 using NzbDrone.Core.Test.Framework;
+using NzbDrone.Core.Tv;
 
 namespace NzbDrone.Core.Test.MetadataSource.SkyHook
 {
@@ -57,6 +58,19 @@ namespace NzbDrone.Core.Test.MetadataSource.SkyHook
             Mocker.GetMock<ISiteSource>().Setup(s => s.Search(It.IsAny<string>())).Throws(new TpdbApiKeyMissingException());
 
             Assert.Throws<TpdbApiKeyMissingException>(() => Subject.SearchForNewSeries("Example Site"));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void should_offer_a_studio_that_is_only_there_for_its_movies_as_new_site(bool moviesOnly)
+        {
+            var show = new ShowResource { ForeignId = 94, Title = "Example Site", Slug = "example-site", Episodes = new List<EpisodeResource>() };
+            Mocker.GetMock<ISiteSource>().Setup(s => s.Search(It.IsAny<string>())).Returns(new List<ShowResource> { show });
+            Mocker.GetMock<ISiteSource>().Setup(s => s.GetSite(94)).Returns(show);
+            Mocker.GetMock<ISeriesService>().Setup(s => s.FindByTvdbId(94)).Returns(new Series { Id = 5, TvdbId = 94, Title = "Example Site", MoviesOnly = moviesOnly });
+
+            Subject.SearchForNewSeries("Example Site").Single().Id.Should().Be(moviesOnly ? 0 : 5);
+            Subject.SearchForNewSeries("tpdb:94").Single().Id.Should().Be(moviesOnly ? 0 : 5);
         }
     }
 }

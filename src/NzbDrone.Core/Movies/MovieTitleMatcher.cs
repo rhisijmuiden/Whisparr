@@ -19,6 +19,25 @@ namespace NzbDrone.Core.Movies
 
         // One word titles ("Pirates") need something more than the title
         public bool IsSingleWord { get; set; }
+
+        // "Title - Performer" can be the whole movie, or only her scene of it
+        public bool NamesPerformer { get; set; }
+    }
+
+    /// <summary>
+    /// A name or a movie, taken apart once so it can be compared with thousands of others.
+    /// </summary>
+    public sealed class MovieWords
+    {
+        internal List<MovieTitleMatcher.Token> Tokens { get; init; }
+        internal string Joined { get; init; }
+        internal List<string> Numbers { get; init; }
+
+        // Only for a movie
+        internal MovieWords Studio { get; init; }
+        internal HashSet<string> PerformerWords { get; init; }
+
+        internal HashSet<string> Words => field ??= Tokens.Select(t => t.Text).ToHashSet();
     }
 
     /// <summary>
@@ -57,26 +76,48 @@ namespace NzbDrone.Core.Movies
         // Only a number right after "vol", "part" and so on, otherwise "I" and "X" are words
         private static readonly Dictionary<string, string> SingleLetterNumerals = new Dictionary<string, string> { { "i", "1" }, { "v", "5" }, { "x", "10" } };
 
-        private sealed class Token
+        internal sealed class Token
         {
-            public string Text { get; set; }
-            public bool IsVolume { get; set; }
-            public bool IsYear => YearToken.IsMatch(Text);
-            public bool IsNumber => Number.IsMatch(Text);
+            public Token(string text, bool isVolume = false)
+            {
+                Text = text;
+                IsVolume = isVolume;
+                IsYear = YearToken.IsMatch(text);
+                IsNumber = Number.IsMatch(text);
+            }
+
+            public string Text { get; }
+            public bool IsVolume { get; }
+            public bool IsYear { get; }
+            public bool IsNumber { get; }
+        }
+
+        public static MovieWords PrepareName(string name)
+        {
+            return ToWords(Tokenize(name));
+        }
+
+        public static MovieWords PrepareMovie(string title, string studio = null, IEnumerable<string> performers = null)
+        {
+            return ToWords(TokenizeTitle(title),
+                           ToWords(Tokenize(MovieExtensions.CleanStudioName(studio))),
+                           (performers ?? Enumerable.Empty<string>()).SelectMany(p => Tokenize(p).Select(t => t.Text)).ToHashSet());
         }
 
         public static MovieTitleMatch Match(string name, string title, string studio = null, IEnumerable<string> performers = null)
         {
-            var tokens = Tokenize(name);
-            var titleTokens = TokenizeTitle(title);
+            return Match(PrepareName(name), PrepareMovie(title, studio, performers));
+        }
 
-            if (!tokens.Any() || !titleTokens.Any())
+        public static MovieTitleMatch Match(MovieWords name, MovieWords movie)
+        {
+            var tokens = name.Tokens;
+
+            if (!tokens.Any() || !movie.Tokens.Any())
             {
                 return MovieTitleMatch.None;
             }
 
-            var studioTokens = Tokenize(MovieExtensions.CleanStudioName(studio));
-            var performerWords = (performers ?? Enumerable.Empty<string>()).SelectMany(p => Tokenize(p).Select(t => t.Text)).ToHashSet();
             var namesStudio = false;
             int? year = null;
             var position = 0;
@@ -84,22 +125,22 @@ namespace NzbDrone.Core.Movies
             // Studio, year or noise can come before the title
             while (position < tokens.Count)
             {
-                foreach (var length in TitleLengthsAt(tokens, position, titleTokens))
+                foreach (var length in TitleLengthsAt(tokens, position, movie))
                 {
-                    var match = ReadRest(tokens, position + length, studioTokens, performerWords);
+                    var match = ReadRest(tokens, position + length, movie);
 
                     if (match != null)
                     {
                         match.IsExact = true;
                         match.Year ??= year;
                         match.NamesStudio |= namesStudio;
-                        match.IsSingleWord = titleTokens.Count == 1;
+                        match.IsSingleWord = movie.Tokens.Count == 1;
 
                         return match;
                     }
                 }
 
-                var studioLength = StudioLengthAt(tokens, position, studioTokens);
+                var studioLength = StudioLengthAt(tokens, position, movie.Studio);
 
                 if (studioLength > 0)
                 {
@@ -121,7 +162,7 @@ namespace NzbDrone.Core.Movies
                 }
             }
 
-            return new MovieTitleMatch { Year = GetYear(name) };
+            return MovieTitleMatch.None;
         }
 
         /// <summary>
@@ -129,12 +170,22 @@ namespace NzbDrone.Core.Movies
         /// </summary>
         public static double Similarity(string name, string title, string studio = null)
         {
-            var studioWords = Tokenize(MovieExtensions.CleanStudioName(studio)).Select(t => t.Text).ToHashSet();
-            var titleTokens = TokenizeTitle(title);
-            var titleWords = titleTokens.Select(t => t.Text).ToHashSet();
-            var nameTokens = TitlePart(Tokenize(name)).Where(t => titleWords.Contains(t.Text) || (!studioWords.Contains(t.Text) && !IgnoredWords.Contains(t.Text))).ToList();
+            return Similarity(PrepareName(name), PrepareMovie(title, studio));
+        }
 
-            if (!titleWords.Any() || !nameTokens.Any() || !Numbers(titleTokens).SequenceEqual(Numbers(nameTokens)))
+        public static double Similarity(MovieWords name, MovieWords movie)
+        {
+            var titleWords = movie.Words;
+
+            // Cheap check first, most movies have nothing in common with the name
+            if (!titleWords.Any() || titleWords.Count(name.Words.Contains) < titleWords.Count * MinimumTitleOverlap)
+            {
+                return 0;
+            }
+
+            var nameTokens = TitlePart(name.Tokens).Where(t => titleWords.Contains(t.Text) || (!movie.Studio.Words.Contains(t.Text) && !IgnoredWords.Contains(t.Text))).ToList();
+
+            if (!nameTokens.Any() || !movie.Numbers.SequenceEqual(Numbers(nameTokens)))
             {
                 return 0;
             }
@@ -161,7 +212,7 @@ namespace NzbDrone.Core.Movies
             return year == null ? null : int.Parse(year.Text);
         }
 
-        private static MovieTitleMatch ReadRest(List<Token> tokens, int position, List<Token> studioTokens, HashSet<string> performerWords)
+        private static MovieTitleMatch ReadRest(List<Token> tokens, int position, MovieWords movie)
         {
             var match = new MovieTitleMatch();
             var technical = false;
@@ -189,7 +240,7 @@ namespace NzbDrone.Core.Movies
                     continue;
                 }
 
-                var studioLength = StudioLengthAt(tokens, position, studioTokens);
+                var studioLength = StudioLengthAt(tokens, position, movie.Studio);
 
                 if (studioLength > 0)
                 {
@@ -201,8 +252,13 @@ namespace NzbDrone.Core.Movies
                     technical = true;
                     position++;
                 }
-                else if (!token.IsNumber && (IgnoredWords.Contains(token.Text) || performerWords.Contains(token.Text)))
+                else if (!token.IsNumber && IgnoredWords.Contains(token.Text))
                 {
+                    position++;
+                }
+                else if (!token.IsNumber && movie.PerformerWords.Contains(token.Text))
+                {
+                    match.NamesPerformer = true;
                     position++;
                 }
                 else
@@ -215,42 +271,77 @@ namespace NzbDrone.Core.Movies
         }
 
         // How many tokens the title takes at this position, nothing when it isn't there
-        private static IEnumerable<int> TitleLengthsAt(List<Token> tokens, int position, List<Token> title)
+        private static IEnumerable<int> TitleLengthsAt(List<Token> tokens, int position, MovieWords title)
         {
-            if (position + title.Count <= tokens.Count && title.Select((t, i) => t.Text == tokens[position + i].Text).All(same => same))
+            // Nearly every comparison ends here
+            if (!title.Joined.StartsWith(tokens[position].Text, StringComparison.Ordinal))
             {
-                yield return title.Count;
+                yield break;
+            }
+
+            if (HasTokensAt(tokens, position, title.Tokens))
+            {
+                yield return title.Tokens.Count;
             }
 
             // "BlowJob" and "Blow Job", as long as the numbers are the same
-            var wanted = string.Concat(title.Select(t => t.Text));
             var joined = string.Empty;
 
-            for (var length = 1; position + length <= tokens.Count && joined.Length < wanted.Length; length++)
+            for (var length = 1; position + length <= tokens.Count && joined.Length < title.Joined.Length; length++)
             {
                 joined += tokens[position + length - 1].Text;
 
-                if (length != title.Count && joined == wanted && Numbers(title).SequenceEqual(Numbers(tokens.Skip(position).Take(length))))
+                if (length != title.Tokens.Count && joined == title.Joined && title.Numbers.SequenceEqual(Numbers(tokens.Skip(position).Take(length))))
                 {
                     yield return length;
                 }
             }
         }
 
-        private static int StudioLengthAt(List<Token> tokens, int position, List<Token> studio)
+        private static int StudioLengthAt(List<Token> tokens, int position, MovieWords studio)
         {
-            if (!studio.Any())
+            if (!studio.Tokens.Any())
             {
                 return 0;
             }
 
-            if (position + studio.Count <= tokens.Count && studio.Select((t, i) => t.Text == tokens[position + i].Text).All(same => same))
+            if (HasTokensAt(tokens, position, studio.Tokens))
             {
-                return studio.Count;
+                return studio.Tokens.Count;
             }
 
             // "DigitalPlayground"
-            return tokens[position].Text == string.Concat(studio.Select(t => t.Text)) ? 1 : 0;
+            return tokens[position].Text == studio.Joined ? 1 : 0;
+        }
+
+        private static bool HasTokensAt(List<Token> tokens, int position, List<Token> wanted)
+        {
+            if (position + wanted.Count > tokens.Count)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < wanted.Count; i++)
+            {
+                if (tokens[position + i].Text != wanted[i].Text)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static MovieWords ToWords(List<Token> tokens, MovieWords studio = null, HashSet<string> performerWords = null)
+        {
+            return new MovieWords
+            {
+                Tokens = tokens,
+                Joined = string.Concat(tokens.Select(t => t.Text)),
+                Numbers = Numbers(tokens),
+                Studio = studio,
+                PerformerWords = performerWords
+            };
         }
 
         private static List<Token> TitlePart(List<Token> tokens)
@@ -324,24 +415,24 @@ namespace NzbDrone.Core.Movies
 
                 if (i > 0 && joinedVolume.Success)
                 {
-                    tokens.Add(new Token { Text = TrimZeros(joinedVolume.Groups[1].Value), IsVolume = true });
+                    tokens.Add(new Token(TrimZeros(joinedVolume.Groups[1].Value), true));
                     continue;
                 }
 
                 if (i > 0 && i + 1 < words.Count && VolumeWords.Contains(word) && ToVolumeNumber(words[i + 1]) is { } volume)
                 {
-                    tokens.Add(new Token { Text = volume, IsVolume = true });
+                    tokens.Add(new Token(volume, true));
                     i++;
                     continue;
                 }
 
                 if (i > 0 && RomanNumerals.TryGetValue(word, out var number))
                 {
-                    tokens.Add(new Token { Text = number });
+                    tokens.Add(new Token(number));
                     continue;
                 }
 
-                tokens.Add(new Token { Text = Number.IsMatch(word) ? TrimZeros(word) : word });
+                tokens.Add(new Token(Number.IsMatch(word) ? TrimZeros(word) : word));
             }
 
             return tokens;

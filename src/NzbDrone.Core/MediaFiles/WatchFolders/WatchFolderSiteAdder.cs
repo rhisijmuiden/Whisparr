@@ -39,6 +39,9 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
         /// </summary>
         WatchFolderSiteAddResult TryAddSite(WatchFolder watchFolder, string filePath, IEnumerable<string> extraCandidates = null, bool dryRun = false);
 
+        /// <summary>A studio that was only there for its movies becomes a site with scenes.</summary>
+        WatchFolderSiteAddResult TryAddScenes(WatchFolder watchFolder, Series studio, bool dryRun = false);
+
         void StartScan();
 
         /// <summary>Where the studio of a new movie goes: the same place as a new site.</summary>
@@ -134,6 +137,34 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             }
         }
 
+        public WatchFolderSiteAddResult TryAddScenes(WatchFolder watchFolder, Series studio, bool dryRun = false)
+        {
+            lock (_lock)
+            {
+                if (_addedThisScan >= MaxSitesPerScan)
+                {
+                    return Problem("WatchFolderReasonSiteLimit", MaxSitesPerScan.ToString());
+                }
+
+                if (dryRun)
+                {
+                    return new WatchFolderSiteAddResult { Series = studio, IsNew = true };
+                }
+
+                // By id, there can be more sites with the same name
+                var candidate = $"tpdb:{studio.TvdbId}";
+
+                if (_skipped.TryGetValue(candidate, out var skipped) && skipped.RetryAfter > DateTime.UtcNow)
+                {
+                    return skipped.Problem;
+                }
+
+                return Search(candidate, candidate, out var problem) is { Count: 1 } found
+                    ? Add(watchFolder, found[0], candidate, candidate)
+                    : problem ?? Skip(candidate, NotFoundRetry, null);
+            }
+        }
+
         public static List<string> GetCandidates(string watchFolderPath, string filePath)
         {
             var candidates = new List<string>();
@@ -186,16 +217,11 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
                 return skipped.Problem;
             }
 
-            List<Series> results;
+            var results = Search(candidate, cleanCandidate, out var problem);
 
-            try
+            if (problem != null)
             {
-                results = _searchProxy.SearchForNewSeries(candidate);
-            }
-            catch (Exception ex)
-            {
-                _logger.Warn(ex, "Auto import: looking up site '{0}' failed", candidate);
-                return Skip(cleanCandidate, ErrorRetry, Problem("WatchFolderReasonSiteLookupFailed", $"{candidate}: {ex.Message}"));
+                return problem;
             }
 
             var site = results?.FirstOrDefault(s => IsSameName(s, cleanCandidate));
@@ -208,7 +234,7 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
             // Known under another name (alternate title, renamed site): use what is there
             var existing = _seriesService.FindByTvdbId(site.TvdbId);
 
-            if (existing != null)
+            if (existing is { MoviesOnly: false })
             {
                 return new WatchFolderSiteAddResult { Series = existing, IsNew = false };
             }
@@ -218,6 +244,28 @@ namespace NzbDrone.Core.MediaFiles.WatchFolders
                 return new WatchFolderSiteAddResult { Series = site, IsNew = true };
             }
 
+            return Add(watchFolder, site, candidate, cleanCandidate);
+        }
+
+        private List<Series> Search(string candidate, string cleanCandidate, out WatchFolderSiteAddResult problem)
+        {
+            problem = null;
+
+            try
+            {
+                return _searchProxy.SearchForNewSeries(candidate);
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn(ex, "Auto import: looking up site '{0}' failed", candidate);
+                problem = Skip(cleanCandidate, ErrorRetry, Problem("WatchFolderReasonSiteLookupFailed", $"{candidate}: {ex.Message}"));
+
+                return null;
+            }
+        }
+
+        private WatchFolderSiteAddResult Add(WatchFolder watchFolder, Series site, string candidate, string cleanCandidate)
+        {
             var rootFolderPath = GetRootFolderPath(watchFolder);
             var qualityProfileId = GetQualityProfileId(watchFolder);
 

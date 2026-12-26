@@ -16,6 +16,9 @@ namespace NzbDrone.Core.MetadataSource
     {
         // Runs the call against the source chosen under Settings > Metadata Source
         T Select<T>(Func<T> whisparr, Func<T> thePornDb);
+
+        // ThePornDB sends a site in many small pages, so ask it no more than needed
+        bool IsUsingThePornDb { get; }
     }
 
     public class MetadataSourceSelector : IMetadataSourceSelector
@@ -27,12 +30,20 @@ namespace NzbDrone.Core.MetadataSource
         private readonly Logger _logger;
 
         private long _skipWhisparrUntil;
+        private volatile bool _isFallingBack;
 
         public MetadataSourceSelector(IConfigService configService, Logger logger)
         {
             _configService = configService;
             _logger = logger;
         }
+
+        public bool IsUsingThePornDb => _configService.SiteMetadataProvider switch
+        {
+            SiteMetadataProvider.ThePornDb => true,
+            SiteMetadataProvider.Whisparr => false,
+            _ => _isFallingBack
+        };
 
         public T Select<T>(Func<T> whisparr, Func<T> thePornDb)
         {
@@ -61,10 +72,15 @@ namespace NzbDrone.Core.MetadataSource
 
             try
             {
-                return whisparr();
+                var answer = whisparr();
+                _isFallingBack = false;
+
+                return answer;
             }
             catch (Exception ex) when (IsUnavailable(ex))
             {
+                _isFallingBack = true;
+
                 if (ex is not HttpException)
                 {
                     Interlocked.Exchange(ref _skipWhisparrUntil, DateTime.UtcNow.Add(UnreachableCooldown).Ticks);
@@ -89,6 +105,8 @@ namespace NzbDrone.Core.MetadataSource
         {
             return ex switch
             {
+                // A page of a hoster or proxy instead of the server
+                UnexpectedHtmlContentException => true,
                 HttpException httpException => httpException.Response.HasHttpServerError,
                 WebException => true,
                 HttpRequestException => true,

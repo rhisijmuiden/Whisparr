@@ -7,7 +7,8 @@ namespace NzbDrone.Core.MetadataSource.Tpdb
 {
     public static class TpdbListReader
     {
-        // TODO(DevPiet): /scenes refused 100 with a 422, raise this when the real maximum is known
+        // /scenes refused 100 with a 422 and the real maximum is not documented, so this is on the safe side.
+        // ShouldRefreshSeries keeps the number of requests down.
         public const int PageSize = 25;
 
         /// <summary>

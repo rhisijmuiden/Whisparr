@@ -86,6 +86,7 @@ namespace NzbDrone.Core.Tv
                     if (moviesOnlySeries != null)
                     {
                         converted.Add(ConvertToFullSeries(moviesOnlySeries, s));
+                        existingSeriesTvdbIds.Add(moviesOnlySeries.TvdbId);
                         continue;
                     }
 
@@ -152,6 +153,10 @@ namespace NzbDrone.Core.Tv
             existing.MoviesOnly = false;
             existing.Path = path;
             existing.RootFolderPath = rootFolderPath;
+
+            // Like a new site: everything waits for the first refresh that brings its scenes
+            existing.Added = DateTime.UtcNow;
+            existing.LastInfoSync = null;
 
             if (existing.AddOptions != null && existing.AddOptions.Monitor == MonitorTypes.None)
             {

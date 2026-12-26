@@ -116,7 +116,7 @@ namespace NzbDrone.Core.Movies
 
                 if (info.StudioTpdbId <= 0 || info.StudioTitle.IsNullOrWhiteSpace())
                 {
-                    // TODO(DevPiet): a movie lives below its studio, there is no place yet for the few movies without one
+                    // A movie lives below its studio, there is no place for the few movies without one
                     throw new NzbDroneClientException(HttpStatusCode.BadRequest, $"ThePornDB doesn't know the studio of '{info.Title}', so it can't be added");
                 }
 
@@ -249,11 +249,18 @@ namespace NzbDrone.Core.Movies
                 throw new NzbDroneClientException(HttpStatusCode.BadRequest, "Quality profile does not exist");
             }
 
-            var slug = info.StudioTitle.ToUrlSlug();
+            var title = info.StudioTitle;
+            var slug = title.ToUrlSlug();
 
-            if (slug.IsNullOrWhiteSpace() || _seriesService.FindByTitleSlug(slug) != null)
+            if (slug.IsNullOrWhiteSpace())
             {
-                slug = $"{slug}-{info.StudioTpdbId}".Trim('-');
+                slug = info.StudioTpdbId.ToString();
+            }
+            else if (_seriesService.FindByTitleSlug(slug) != null)
+            {
+                // Another site with this name has the folder and the address already. The part in brackets is not shown with a movie.
+                title = $"{title} ({info.StudioTpdbId})";
+                slug = $"{slug}-{info.StudioTpdbId}";
             }
 
             var details = GetStudioDetails(info);
@@ -261,11 +268,12 @@ namespace NzbDrone.Core.Movies
             return _addSeriesService.AddSeries(new Series
             {
                 TvdbId = info.StudioTpdbId,
-                Title = info.StudioTitle,
+                Title = title,
                 TitleSlug = slug,
                 Overview = details?.Overview,
                 Network = details?.Network,
                 Images = details?.Images ?? new List<MediaCover.MediaCover>(),
+                Ratings = new Ratings(),
                 RootFolderPath = options.RootFolderPath,
                 QualityProfileId = options.QualityProfileId,
                 MoviesOnly = true,

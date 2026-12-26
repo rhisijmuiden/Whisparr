@@ -586,7 +586,7 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
             var candidate = new MovieCandidate { Movie = inLibrary ? movie : null, Studio = inLibrary ? _series : null, Info = new MovieInfo { TpdbId = 77, Title = "Foo Bar", StudioTitle = "Site" } };
 
             _watchFolder.ImportMovies = true;
-            Mocker.GetMock<IMovieMatchService>().Setup(s => s.MatchAnywhere(It.IsAny<string>())).Returns(new MovieMatch { Match = candidate, MatchedBy = matchedBy });
+            Mocker.GetMock<IMovieMatchService>().Setup(s => s.MatchAnywhere(It.IsAny<string>(), It.IsAny<string>())).Returns(new MovieMatch { Match = candidate, MatchedBy = matchedBy });
             Mocker.GetMock<IMovieService>().Setup(s => s.AddMovie(It.IsAny<MovieInfo>(), It.IsAny<AddMovieOptions>())).Returns(movie);
             Mocker.GetMock<ISeriesService>().Setup(s => s.GetSeries(5)).Returns(_series);
 
@@ -641,7 +641,7 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
             Scan();
 
             _items.Single().Status.Should().Be(WatchFolderItemStatus.NoMatch);
-            Mocker.GetMock<IMovieMatchService>().Verify(s => s.MatchAnywhere(It.IsAny<string>()), Times.Never());
+            Mocker.GetMock<IMovieMatchService>().Verify(s => s.MatchAnywhere(It.IsAny<string>(), It.IsAny<string>()), Times.Never());
         }
 
         [Test]
@@ -655,7 +655,7 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
             Scan();
 
             _items.Single().EpisodeId.Should().Be(11);
-            Mocker.GetMock<IMovieMatchService>().Verify(s => s.MatchAnywhere(It.IsAny<string>()), Times.Never());
+            Mocker.GetMock<IMovieMatchService>().Verify(s => s.MatchAnywhere(It.IsAny<string>(), It.IsAny<string>()), Times.Never());
         }
 
         [Test]
@@ -696,7 +696,7 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
             GivenNoMatch();
             var movie = GivenMovie(true);
             Mocker.GetMock<IMovieMatchService>()
-                  .Setup(s => s.MatchAnywhere(It.IsAny<string>()))
+                  .Setup(s => s.MatchAnywhere(It.IsAny<string>(), It.IsAny<string>()))
                   .Returns(new MovieMatch { Candidates = new List<MovieCandidate> { new MovieCandidate { Movie = movie, Studio = _series } } });
 
             Scan();
@@ -750,12 +750,35 @@ namespace NzbDrone.Core.Test.MediaFiles.WatchFolders
             GivenFile("Foo.Bar.2011.mp4");
             GivenNoMatch();
             _watchFolder.ImportMovies = true;
-            Mocker.GetMock<IMovieMatchService>().Setup(s => s.MatchAnywhere(It.IsAny<string>())).Returns(new MovieMatch { LookupError = "status 429" });
+            Mocker.GetMock<IMovieMatchService>().Setup(s => s.MatchAnywhere(It.IsAny<string>(), It.IsAny<string>())).Returns(new MovieMatch { LookupError = "status 429" });
 
             Scan();
 
             _items.Single().Status.Should().Be(WatchFolderItemStatus.Failed);
             _items.Single().Reason.Should().Be("WatchFolderReasonMovieLookupFailed");
+        }
+
+        [TestCase(false, false, WatchFolderItemStatus.Rejected, "WatchFolderReasonSiteHasNoScenes")]
+        [TestCase(true, false, WatchFolderItemStatus.Waiting, "WatchFolderReasonSiteAdded")]
+        [TestCase(true, true, WatchFolderItemStatus.Preview, "WatchFolderReasonWouldAddSite")]
+        public void should_add_the_scenes_of_a_movie_studio_when_sites_may_be_added(bool autoAddSites, bool dryRun, WatchFolderItemStatus status, string reason)
+        {
+            _watchFolder.AutoAddSites = autoAddSites;
+            _watchFolder.DryRun = dryRun;
+            _series.MoviesOnly = true;
+            _series.Added = DateTime.UtcNow;
+            GivenFile("Site/scene.mp4");
+            GivenMatch();
+            GivenUnknownScene(new List<Episode>());
+            Mocker.GetMock<IWatchFolderSiteAdder>()
+                  .Setup(s => s.TryAddScenes(_watchFolder, _series, dryRun))
+                  .Returns(new WatchFolderSiteAddResult { Series = _series, IsNew = true });
+
+            Scan();
+
+            _items.Single().Status.Should().Be(status);
+            _items.Single().Reason.Should().Be(reason);
+            VerifyImported(Times.Never());
         }
     }
 }

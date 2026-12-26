@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using NLog;
+using NzbDrone.Common.Cache;
 using NzbDrone.Common.Disk;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.MediaFiles;
@@ -23,6 +24,16 @@ namespace NzbDrone.Core.Movies
         public string StudioTitle => Studio?.Title ?? Info?.StudioTitle;
         public int? Year => Movie != null ? Movie.GetMovieYear() : Info.Year;
         public int Runtime => Movie?.Runtime ?? Info.Runtime;
+
+        // Comparing happens for every release and file, taking the title apart only once
+        internal MovieWords Words
+        {
+            get => _words ??= MovieTitleMatcher.PrepareMovie(Title, StudioTitle, Performers);
+            set => _words = value;
+        }
+
+        private MovieWords _words;
+
         public IEnumerable<string> Performers => (Movie?.Actors ?? Info?.Performers ?? new List<Actor>()).Select(a => a.Name);
 
         public override string ToString()
@@ -57,8 +68,11 @@ namespace NzbDrone.Core.Movies
         /// <summary>Movie of the library for a release name, null when it fits none or more than one.</summary>
         MovieCandidate MatchRelease(string releaseTitle, List<MovieCandidate> library);
 
-        /// <summary>Video hash at ThePornDB, then the library, then a title search at ThePornDB.</summary>
-        MovieMatch MatchAnywhere(string path);
+        /// <summary>
+        /// Video hash at ThePornDB, then the library, then a title search at ThePornDB.
+        /// The name of the watch folder itself says nothing about a movie.
+        /// </summary>
+        MovieMatch MatchAnywhere(string path, string watchFolder);
     }
 
     public class MovieMatchService : IMovieMatchService
@@ -72,13 +86,30 @@ namespace NzbDrone.Core.Movies
 
         private const int MaximumCandidates = 5;
 
+        // Every lookup of a scan would run into the same time-out or limit, so stop asking for a while
+        private const int FailuresBeforePause = 3;
+        private static readonly TimeSpan LookupPause = TimeSpan.FromMinutes(5);
+
+        // Files that stay in a watch folder come back every few hours, new movies don't appear that fast
+        private static readonly TimeSpan UnknownLifetime = TimeSpan.FromDays(1);
+
+        // The library is read again for every file, its titles hardly ever change
+        private static readonly TimeSpan WordsLifetime = TimeSpan.FromHours(1);
+
         private readonly IEpisodeService _episodeService;
         private readonly ISeriesService _seriesService;
         private readonly IProvideMovieInfo _movieInfo;
         private readonly IVideoHashService _videoHashService;
         private readonly IVideoFileInfoReader _videoFileInfoReader;
         private readonly IDiskProvider _diskProvider;
+        private readonly ICached<string> _unknown;
+        private readonly ICached<MovieWords> _words;
         private readonly Logger _logger;
+
+        private readonly object _failureLock = new object();
+        private int _failuresInARow;
+        private DateTime _pausedUntil;
+        private string _lastError;
 
         public MovieMatchService(IEpisodeService episodeService,
                                  ISeriesService seriesService,
@@ -86,6 +117,7 @@ namespace NzbDrone.Core.Movies
                                  IVideoHashService videoHashService,
                                  IVideoFileInfoReader videoFileInfoReader,
                                  IDiskProvider diskProvider,
+                                 ICacheManager cacheManager,
                                  Logger logger)
         {
             _episodeService = episodeService;
@@ -94,6 +126,8 @@ namespace NzbDrone.Core.Movies
             _videoHashService = videoHashService;
             _videoFileInfoReader = videoFileInfoReader;
             _diskProvider = diskProvider;
+            _unknown = cacheManager.GetCache<string>(GetType(), "unknownFiles");
+            _words = cacheManager.GetRollingCache<MovieWords>(GetType(), "words", WordsLifetime);
             _logger = logger;
         }
 
@@ -109,13 +143,26 @@ namespace NzbDrone.Core.Movies
             var studios = _seriesService.GetSeries(movies.Select(m => m.SeriesId).Distinct()).ToDictionary(s => s.Id);
 
             return movies.Where(m => studios.ContainsKey(m.SeriesId))
-                         .Select(m => new MovieCandidate { Movie = m, Studio = studios[m.SeriesId] })
+                         .Select(m => WithWords(new MovieCandidate { Movie = m, Studio = studios[m.SeriesId] }))
                          .ToList();
+        }
+
+        private MovieCandidate WithWords(MovieCandidate candidate)
+        {
+            var key = $"{candidate.Title}|{candidate.StudioTitle}|{string.Join("|", candidate.Performers)}";
+            candidate.Words = _words.Get(key, () => MovieTitleMatcher.PrepareMovie(candidate.Title, candidate.StudioTitle, candidate.Performers));
+
+            return candidate;
         }
 
         public MovieMatch MatchLibrary(string path, List<MovieCandidate> library, TimeSpan? runTime = null)
         {
-            return Decide(GetNames(path), library, runTime);
+            return MatchLibrary(GetNames(path), library, runTime);
+        }
+
+        private static MovieMatch MatchLibrary(List<MovieName> names, List<MovieCandidate> library, TimeSpan? runTime)
+        {
+            return FindExact(names, library, runTime) ?? new MovieMatch { Candidates = FindSimilar(names, library) };
         }
 
         public MovieCandidate MatchRelease(string releaseTitle, List<MovieCandidate> library)
@@ -125,12 +172,12 @@ namespace NzbDrone.Core.Movies
                 return null;
             }
 
-            return Decide(new List<string> { releaseTitle }, library, null).Match;
+            return FindExact(new List<MovieName> { new MovieName(releaseTitle) }, library, null)?.Match;
         }
 
-        public MovieMatch MatchAnywhere(string path)
+        public MovieMatch MatchAnywhere(string path, string watchFolder)
         {
-            var names = GetNames(path);
+            var names = GetNames(path, watchFolder);
             var runTime = _videoFileInfoReader.GetRunTime(path);
 
             if (names.Empty() || (runTime > TimeSpan.Zero && runTime.Value.TotalMinutes < MinimumMovieMinutes))
@@ -138,99 +185,151 @@ namespace NzbDrone.Core.Movies
                 return new MovieMatch();
             }
 
-            string lookupError = null;
+            var hash = _movieInfo.HasApiKey ? _videoHashService.TryComputeHash(path) : null;
+            var unknownKey = $"{hash}|{string.Join("|", names.Select(n => n.Value))}";
+            var lookup = new Lookup { IsAllowed = _movieInfo.HasApiKey && _unknown.Find(unknownKey) == null };
 
-            if (_movieInfo.HasApiKey)
+            var byHash = hash.IsNullOrWhiteSpace() ? null : Ask(lookup, path, () => MatchByHash(path, hash));
+
+            if (byHash != null)
             {
-                try
-                {
-                    var byHash = MatchByHash(path);
+                return byHash;
+            }
 
-                    if (byHash != null)
-                    {
-                        return byHash;
-                    }
-                }
-                catch (Exception ex)
+            var match = MatchLibrary(names, GetLibrary(), runTime);
+
+            if (match.Match == null)
+            {
+                var online = Ask(lookup, path, () => MatchOnline(names, runTime));
+
+                if (online?.Match != null)
                 {
-                    _logger.Warn("ThePornDB movie lookup by hash failed for '{0}': {1}", path, ex.Message);
-                    lookupError = ex.Message;
+                    return online;
+                }
+
+                if (online != null)
+                {
+                    match.Candidates = match.Candidates.Concat(online.Candidates)
+                                                       .DistinctBy(c => c.Movie?.TvdbId ?? c.Info.TpdbId)
+                                                       .Take(MaximumCandidates)
+                                                       .ToList();
+
+                    if (match.Candidates.Empty())
+                    {
+                        _unknown.Set(unknownKey, path, UnknownLifetime);
+                    }
                 }
             }
 
-            var inLibrary = MatchLibrary(path, GetLibrary(), runTime);
-            inLibrary.LookupError = lookupError;
+            match.LookupError = lookup.Error;
 
-            if (inLibrary.Match != null || lookupError != null || !_movieInfo.HasApiKey)
+            return match;
+        }
+
+        private sealed class Lookup
+        {
+            public bool IsAllowed { get; set; }
+            public string Error { get; set; }
+        }
+
+        // One question to ThePornDB. After a failure nothing more is asked for this file, after a few for no file at all.
+        private MovieMatch Ask(Lookup lookup, string path, Func<MovieMatch> question)
+        {
+            if (!lookup.IsAllowed || lookup.Error != null)
             {
-                return inLibrary;
+                return null;
+            }
+
+            lock (_failureLock)
+            {
+                if (_pausedUntil > DateTime.UtcNow)
+                {
+                    lookup.Error = _lastError;
+                    return null;
+                }
             }
 
             try
             {
-                var online = MatchOnline(names, runTime);
-                online.Candidates = inLibrary.Candidates.Concat(online.Candidates)
-                                             .DistinctBy(c => c.Movie?.TvdbId ?? c.Info.TpdbId)
-                                             .Take(MaximumCandidates)
-                                             .ToList();
+                var answer = question();
 
-                return online;
+                lock (_failureLock)
+                {
+                    _failuresInARow = 0;
+                }
+
+                return answer;
             }
             catch (Exception ex)
             {
-                _logger.Warn("ThePornDB movie search failed for '{0}': {1}", path, ex.Message);
-                inLibrary.LookupError = ex.Message;
+                _logger.Warn("ThePornDB movie lookup failed for '{0}': {1}", path, ex.Message);
+                lookup.Error = ex.Message;
 
-                return inLibrary;
+                lock (_failureLock)
+                {
+                    _lastError = ex.Message;
+
+                    if (++_failuresInARow >= FailuresBeforePause)
+                    {
+                        _logger.Warn("No movie lookups at ThePornDB for {0} minutes after {1} failures in a row", LookupPause.TotalMinutes, _failuresInARow);
+                        _pausedUntil = DateTime.UtcNow.Add(LookupPause);
+                        _failuresInARow = 0;
+                    }
+                }
+
+                return null;
             }
         }
 
-        private MovieMatch MatchByHash(string path)
+        private MovieMatch MatchByHash(string path, string hash)
         {
-            var hash = _videoHashService.TryComputeHash(path);
+            var found = _movieInfo.FindByOsHash(hash);
 
-            if (hash.IsNullOrWhiteSpace())
+            // One file is one movie, or a few when ThePornDB has it twice. A long list is not an answer to this question.
+            if (found.Empty() || found.Count > MaximumCandidates)
             {
                 return null;
             }
 
-            var found = _movieInfo.FindByOsHash(hash).Select(ToCandidate).ToList();
+            var candidates = found.Select(ToCandidate).ToList();
 
-            if (found.Empty())
-            {
-                return null;
-            }
+            _logger.Debug("ThePornDB knows '{0}' by its hash as {1}", path, string.Join(", ", candidates));
 
-            _logger.Debug("ThePornDB knows '{0}' by its hash as {1}", path, string.Join(", ", found));
-
-            return found.Count == 1
-                ? new MovieMatch { Match = found[0], MatchedBy = MovieMatch.ByHash }
-                : new MovieMatch { Candidates = found.Take(MaximumCandidates).ToList() };
+            return candidates.Count == 1
+                ? new MovieMatch { Match = candidates[0], MatchedBy = MovieMatch.ByHash }
+                : new MovieMatch { Candidates = candidates };
         }
 
-        private MovieMatch MatchOnline(List<string> names, TimeSpan? runTime)
+        private MovieMatch MatchOnline(List<MovieName> names, TimeSpan? runTime)
         {
             var result = new MovieMatch();
 
             foreach (var name in names)
             {
-                var title = MovieTitleMatcher.GetSearchTitle(name);
+                var title = MovieTitleMatcher.GetSearchTitle(name.Value);
 
                 if (title.IsNullOrWhiteSpace())
                 {
                     continue;
                 }
 
-                var year = MovieTitleMatcher.GetYear(name);
+                var single = new List<MovieName> { name };
 
-                // The parser of ThePornDB copes with studio names in the title, the search finds other releases with the same title
-                var found = _movieInfo.Parse(year.HasValue ? $"{title} {year}" : title)
-                                      .Concat(_movieInfo.Search(title))
-                                      .DistinctBy(m => m.TpdbId)
-                                      .Select(ToCandidate)
-                                      .ToList();
+                // Shows every movie with this title, so it also tells when there is more than one
+                var found = _movieInfo.Search(title).Select(ToCandidate).ToList();
+                var match = FindExact(single, found, runTime);
 
-                var match = Decide(new List<string> { name }, found, runTime);
+                if (match == null)
+                {
+                    // The parser of ThePornDB copes with studio names in the title
+                    var year = MovieTitleMatcher.GetYear(name.Value);
+
+                    found = found.Concat(_movieInfo.Parse(year.HasValue ? $"{title} {year}" : title).Select(ToCandidate))
+                                 .DistinctBy(c => c.Info.TpdbId)
+                                 .ToList();
+
+                    match = FindExact(single, found, runTime) ?? new MovieMatch { Candidates = FindSimilar(single, found) };
+                }
 
                 if (match.Match != null)
                 {
@@ -255,11 +354,12 @@ namespace NzbDrone.Core.Movies
             };
         }
 
-        private MovieMatch Decide(List<string> names, List<MovieCandidate> candidates, TimeSpan? runTime)
+        // Null when no title is in the names. With a result: Match when it is sure, otherwise what it can be.
+        private static MovieMatch FindExact(List<MovieName> names, List<MovieCandidate> candidates, TimeSpan? runTime)
         {
             foreach (var name in names)
             {
-                var exact = candidates.Select(c => (Candidate: c, Match: MovieTitleMatcher.Match(name, c.Title, c.StudioTitle, c.Performers)))
+                var exact = candidates.Select(c => (Candidate: c, Match: MovieTitleMatcher.Match(name.Words, c.Words)))
                                       .Where(c => c.Match.IsExact)
                                       .ToList();
 
@@ -272,12 +372,10 @@ namespace NzbDrone.Core.Movies
                 fitting = Prefer(fitting, c => c.Match.Year.HasValue && c.Match.Year == c.Candidate.Year);
                 fitting = Prefer(fitting, c => c.Match.NamesStudio);
 
-                if (fitting.Count > 1 && runTime > TimeSpan.Zero)
-                {
-                    fitting = Prefer(fitting, c => c.Candidate.Runtime > 0 && RuntimeFits(runTime, c.Candidate.Runtime));
-                }
+                // A movie of unknown length can still be the one, so only a wrong length rules out
+                fitting = Prefer(fitting, c => RuntimeFits(runTime, c.Candidate.Runtime));
 
-                if (fitting.Count == 1 && IsSure(fitting[0].Candidate, fitting[0].Match, runTime))
+                if (fitting.Count == 1 && IsSure(fitting[0].Candidate, fitting[0].Match, runTime, name.IsFolder))
                 {
                     return new MovieMatch { Match = fitting[0].Candidate, MatchedBy = MovieMatch.ByTitle };
                 }
@@ -288,15 +386,22 @@ namespace NzbDrone.Core.Movies
                 };
             }
 
-            return new MovieMatch
+            return null;
+        }
+
+        private static List<MovieCandidate> FindSimilar(List<MovieName> names, List<MovieCandidate> candidates)
+        {
+            if (names.Empty())
             {
-                Candidates = candidates.Select(c => (Candidate: c, Score: names.Any() ? names.Max(n => MovieTitleMatcher.Similarity(n, c.Title, c.StudioTitle)) : 0))
-                                       .Where(c => c.Score > 0)
-                                       .OrderByDescending(c => c.Score)
-                                       .Take(MaximumCandidates)
-                                       .Select(c => c.Candidate)
-                                       .ToList()
-            };
+                return new List<MovieCandidate>();
+            }
+
+            return candidates.Select(c => (Candidate: c, Score: names.Max(n => MovieTitleMatcher.Similarity(n.Words, c.Words))))
+                             .Where(c => c.Score > 0)
+                             .OrderByDescending(c => c.Score)
+                             .Take(MaximumCandidates)
+                             .Select(c => c.Candidate)
+                             .ToList();
         }
 
         private static List<(MovieCandidate Candidate, MovieTitleMatch Match)> Prefer(List<(MovieCandidate Candidate, MovieTitleMatch Match)> matches, Func<(MovieCandidate Candidate, MovieTitleMatch Match), bool> predicate)
@@ -306,18 +411,28 @@ namespace NzbDrone.Core.Movies
             return preferred.Any() ? preferred : matches;
         }
 
-        private static bool IsSure(MovieCandidate candidate, MovieTitleMatch match, TimeSpan? runTime)
+        private static bool IsSure(MovieCandidate candidate, MovieTitleMatch match, TimeSpan? runTime, bool isFolder)
         {
             if (!RuntimeFits(runTime, candidate.Runtime))
             {
                 return false;
             }
 
-            // "Pirates.mp4" can be anything
-            return !match.IsSingleWord ||
+            if (runTime > TimeSpan.Zero && candidate.Runtime > 0 && !(isFolder && match.IsSingleWord))
+            {
+                return true;
+            }
+
+            // "Title - Performer" of unknown length is most likely one scene of the movie
+            if (match.NamesPerformer)
+            {
+                return false;
+            }
+
+            // "Pirates.mp4" can be anything, and so can a file in a folder that happens to be called like a movie
+            return (!match.IsSingleWord && !isFolder) ||
                    match.NamesStudio ||
-                   (match.Year.HasValue && candidate.Year.HasValue) ||
-                   (runTime > TimeSpan.Zero && candidate.Runtime > 0);
+                   (match.Year.HasValue && candidate.Year.HasValue);
         }
 
         // Dates at ThePornDB can be of a re-issue, so the year after or before is fine
@@ -337,9 +452,9 @@ namespace NzbDrone.Core.Movies
             return Math.Abs(runTime.Value.TotalMinutes - movieMinutes) <= Math.Max(RuntimeMarginMinutes, movieMinutes * RuntimeMargin);
         }
 
-        private List<string> GetNames(string path)
+        private List<MovieName> GetNames(string path, string watchFolder = null)
         {
-            var names = new List<string>();
+            var names = new List<MovieName>();
             var fileName = Path.GetFileNameWithoutExtension(path);
 
             if (fileName.IsNullOrWhiteSpace() || MovieRelease.IsSceneName(fileName))
@@ -347,18 +462,32 @@ namespace NzbDrone.Core.Movies
                 return names;
             }
 
-            names.Add(fileName);
+            names.Add(new MovieName(fileName));
 
             var folder = Path.GetDirectoryName(path);
-            var folderName = Path.GetFileName(folder);
+            var folderName = watchFolder != null && watchFolder.PathEquals(folder) ? null : Path.GetFileName(folder);
 
             // The folder only names the movie when the movie is the only video in it, not when it holds separate scenes or discs
             if (folderName.IsNotNullOrWhiteSpace() && !MovieRelease.IsSceneName(folderName) && CountVideos(folder) == 1)
             {
-                names.Add(folderName);
+                names.Add(new MovieName(folderName, true));
             }
 
             return names;
+        }
+
+        private sealed class MovieName
+        {
+            public MovieName(string value, bool isFolder = false)
+            {
+                Value = value;
+                IsFolder = isFolder;
+                Words = MovieTitleMatcher.PrepareName(value);
+            }
+
+            public string Value { get; }
+            public bool IsFolder { get; }
+            public MovieWords Words { get; }
         }
 
         private int CountVideos(string folder)

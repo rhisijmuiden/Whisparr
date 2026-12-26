@@ -183,6 +183,7 @@ namespace NzbDrone.Core.Test.TvTests
             var result = Subject.AddSeries(new List<Series> { NewSite() }, true);
 
             result.Should().ContainSingle(s => s.Id == 5 && !s.MoviesOnly);
+            result.Single().LastInfoSync.Should().BeNull("its scenes still have to come");
         }
 
         [Test]
@@ -227,6 +228,18 @@ namespace NzbDrone.Core.Test.TvTests
         }
 
         [Test]
+        public void should_go_on_when_the_studio_cannot_be_looked_up()
+        {
+            Mocker.GetMock<IProvideMovieInfo>().SetupGet(s => s.HasApiKey).Returns(true);
+            Mocker.GetMock<IProvideMovieInfo>().Setup(s => s.GetStudio(20)).Throws(new InvalidOperationException("down"));
+
+            Subject.Execute(new Core.Tv.Commands.RefreshSeriesCommand(new List<int> { 5 }));
+
+            _studio.Status.Should().NotBe(SeriesStatusType.Deleted);
+            ExceptionVerification.ExpectedWarns(1);
+        }
+
+        [Test]
         public void should_not_mark_an_unknown_studio_as_deleted()
         {
             Mocker.GetMock<IProvideMovieInfo>().SetupGet(s => s.HasApiKey).Returns(true);
@@ -245,6 +258,23 @@ namespace NzbDrone.Core.Test.TvTests
         public void should_only_refresh_movie_studios_once_a_month(int daysAgo, bool expected)
         {
             Subject.ShouldRefresh(new Series { MoviesOnly = true, Status = SeriesStatusType.Continuing, LastInfoSync = DateTime.UtcNow.AddDays(-daysAgo) }).Should().Be(expected);
+        }
+
+        [TestCase(true, 10, 12, false)]
+        [TestCase(true, 10, 21, true)]
+        [TestCase(true, 200, 48, false)]
+        [TestCase(true, 200, 170, true)]
+        [TestCase(false, 200, 12, true)]
+        public void should_ask_theporndb_less_often(bool isUsingThePornDb, int lastAiredDaysAgo, int lastSyncHoursAgo, bool expected)
+        {
+            Mocker.GetMock<IMetadataSourceSelector>().SetupGet(s => s.IsUsingThePornDb).Returns(isUsingThePornDb);
+
+            Subject.ShouldRefresh(new Series
+            {
+                Status = SeriesStatusType.Continuing,
+                LastAired = DateTime.UtcNow.AddDays(-lastAiredDaysAgo),
+                LastInfoSync = DateTime.UtcNow.AddHours(-lastSyncHoursAgo)
+            }).Should().Be(expected);
         }
     }
 }

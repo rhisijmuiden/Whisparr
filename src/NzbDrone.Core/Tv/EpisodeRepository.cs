@@ -33,6 +33,7 @@ namespace NzbDrone.Core.Tv
         void ClearFileId(Episode episode, bool unmonitor);
     }
 
+    // Scenes are asked for as "not a movie". With "= Scene" SQLite picks the index on ItemType, and reads nearly every row of the table.
     public class EpisodeRepository : BasicRepository<Episode>, IEpisodeRepository
     {
         private readonly Logger _logger;
@@ -52,13 +53,13 @@ namespace NzbDrone.Core.Tv
 
         public Episode Find(int seriesId, int absoluteEpisodeNumber)
         {
-            return Query(s => s.SeriesId == seriesId && s.AbsoluteEpisodeNumber == absoluteEpisodeNumber && s.ItemType == EpisodeItemType.Scene)
+            return Query(s => s.SeriesId == seriesId && s.AbsoluteEpisodeNumber == absoluteEpisodeNumber && s.ItemType != EpisodeItemType.Movie)
                         .SingleOrDefault();
         }
 
         public List<Episode> Find(int seriesId, string date)
         {
-            return Query(s => s.SeriesId == seriesId && s.AirDate == date && s.ItemType == EpisodeItemType.Scene).ToList();
+            return Query(s => s.SeriesId == seriesId && s.AirDate == date && s.ItemType != EpisodeItemType.Movie).ToList();
         }
 
         public Episode FindByExternalId(string externalId)
@@ -66,7 +67,7 @@ namespace NzbDrone.Core.Tv
             // Normalize to lowercase before querying since external IDs are stored lowercase
             externalId = externalId.ToLowerInvariant();
 
-            var episodes = Query(e => e.ExternalId == externalId && e.ItemType == EpisodeItemType.Scene).ToList();
+            var episodes = Query(e => e.ExternalId == externalId && e.ItemType != EpisodeItemType.Movie).ToList();
 
             if (episodes.Count > 1)
             {
@@ -84,7 +85,9 @@ namespace NzbDrone.Core.Tv
 
         public List<Episode> GetMovies()
         {
-            return Query(e => e.ItemType == EpisodeItemType.Movie).ToList();
+            // Without the rows of a studio that is being deleted right now
+            return Query(Builder().Join<Episode, Series>((e, s) => e.SeriesId == s.Id)
+                                  .Where<Episode>(e => e.ItemType == EpisodeItemType.Movie));
         }
 
         public List<Episode> GetEpisodes(int seriesId)
@@ -182,7 +185,7 @@ namespace NzbDrone.Core.Tv
         {
             using (var conn = _database.OpenConnection())
             {
-                conn.Execute("UPDATE \"Episodes\" SET \"Monitored\" = @monitored WHERE \"SeriesId\" = @seriesId AND \"SeasonNumber\" = @seasonNumber AND \"ItemType\" = 0 AND \"Monitored\" != @monitored",
+                conn.Execute("UPDATE \"Episodes\" SET \"Monitored\" = @monitored WHERE \"SeriesId\" = @seriesId AND \"SeasonNumber\" = @seasonNumber AND \"ItemType\" != 1 AND \"Monitored\" != @monitored",
                     new { seriesId = seriesId, seasonNumber = seasonNumber, monitored = monitored });
             }
         }

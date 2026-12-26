@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.Datastore;
 using NzbDrone.Core.Datastore.Events;
+using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.IndexerSearch;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.Events;
@@ -17,6 +18,7 @@ using NzbDrone.Core.Tv;
 using NzbDrone.SignalR;
 using Whisparr.Http;
 using Whisparr.Http.REST;
+using BadRequestException = Whisparr.Http.REST.BadRequestException;
 
 namespace Whisparr.Api.V3.Movies
 {
@@ -65,11 +67,12 @@ namespace Whisparr.Api.V3.Movies
         {
             if (!_movieInfo.HasApiKey)
             {
-                throw new NzbDrone.Core.Exceptions.NzbDroneClientException(HttpStatusCode.BadRequest, "Searching for movies needs a ThePornDB API key. Add one under Settings > Metadata Source.");
+                throw new NzbDroneClientException(HttpStatusCode.BadRequest, "Searching for movies needs a ThePornDB API key. Add one under Settings > Metadata Source.");
             }
 
             var results = Search(term?.Trim());
-            var library = MapToResource(_movieService.GetMovies()).DistinctBy(m => m.TpdbId).ToDictionary(m => m.TpdbId);
+            var found = results.Select(r => r.TpdbId).ToHashSet();
+            var library = MapToResource(_movieService.GetMovies().Where(m => found.Contains(m.TvdbId)).ToList()).DistinctBy(m => m.TpdbId).ToDictionary(m => m.TpdbId);
             var studios = new Dictionary<int, NzbDrone.Core.Tv.Series>();
 
             foreach (var studioId in results.Select(r => r.StudioTpdbId).Where(i => i > 0).Distinct())

@@ -8,6 +8,7 @@ using NzbDrone.Common.Extensions;
 using NzbDrone.Core.Configuration;
 using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.MediaCover;
+using NzbDrone.Core.MetadataSource.Cache;
 using NzbDrone.Core.MetadataSource.SkyHook;
 using NzbDrone.Core.MetadataSource.Tpdb;
 using NzbDrone.Core.Tv;
@@ -34,16 +35,19 @@ namespace NzbDrone.Core.Movies
     {
         private const string MoviesResource = "movies";
         private const string SitesResource = "sites";
+        private const string CacheArea = "tpdb-movies";
         private const int PageSize = 25;
 
         private readonly ITpdbApiClient _apiClient;
         private readonly IConfigService _configService;
+        private readonly IMetadataResponseCache _cache;
         private readonly Logger _logger;
 
-        public MovieInfoProxy(ITpdbApiClient apiClient, IConfigService configService, Logger logger)
+        public MovieInfoProxy(ITpdbApiClient apiClient, IConfigService configService, IMetadataResponseCache cache, Logger logger)
         {
             _apiClient = apiClient;
             _configService = configService;
+            _cache = cache;
             _logger = logger;
         }
 
@@ -53,7 +57,16 @@ namespace NzbDrone.Core.Movies
         {
             EnsureApiKey();
 
-            return Map(GetItem(MoviesResource, tpdbId));
+            var movie = Map(GetItem(MoviesResource, tpdbId));
+
+            if (movie != null && movie.TpdbId != tpdbId)
+            {
+                // A refresh would write the details of another movie over this one
+                _logger.Warn("ThePornDB sent movie {0} when asked for {1}", movie, tpdbId);
+                return null;
+            }
+
+            return movie;
         }
 
         public Series GetStudio(int tpdbId)
@@ -110,6 +123,14 @@ namespace NzbDrone.Core.Movies
         {
             EnsureApiKey();
 
+            // Scanning a watch folder again, or trying to import by hand, asks the same questions
+            var key = string.Join("&", query.Select(q => $"{q.Key}={q.Value}"));
+
+            return _cache.Get(CacheArea, key, () => FetchPage(query)).ToList();
+        }
+
+        private List<MovieInfo> FetchPage(Dictionary<string, string> query)
+        {
             var page = _apiClient.GetPage(MoviesResource, query, 1, PageSize);
 
             return (page?.Data ?? new List<JObject>()).Select(Map)

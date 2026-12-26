@@ -209,5 +209,15 @@ namespace NzbDrone.Core.Test.Movies
             ExceptionVerification.ExpectedErrors(3);
             ExceptionVerification.ExpectedWarns(1);
         }
+
+        [Test]
+        public void should_give_a_studio_its_own_folder_when_another_site_has_the_same_name()
+        {
+            Mocker.GetMock<ISeriesService>().Setup(s => s.FindByTitleSlug("studio-name")).Returns(new Series { Id = 8, Title = "Studio Name" });
+
+            Subject.AddMovie(77, Options());
+
+            Mocker.GetMock<IAddSeriesService>().Verify(s => s.AddSeries(It.Is<Series>(x => x.Title == "Studio Name (9)" && x.TitleSlug == "studio-name-9")), Times.Once());
+        }
     }
 }
