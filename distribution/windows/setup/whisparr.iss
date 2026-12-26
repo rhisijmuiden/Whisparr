@@ -926,7 +926,7 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  Params, Log: String;
+  Params, LogFile: String;
   Code: Integer;
 begin
   if CurStep <> ssPostInstall then
@@ -951,10 +951,10 @@ begin
     SetEnvironmentVariable('WHISPARR_SERVICE_PASSWORD', '');
   end;
 
-  Log := AddBackslash(GetDataFolder('')) + 'logs\setup.log';
+  LogFile := AddBackslash(GetDataFolder('')) + 'logs\setup.log';
   if Code <> 0 then
     SuppressibleMsgBox('Whisparr was installed, but applying the settings failed (code ' + IntToStr(Code) + ').' + #13#10 +
-      'Details are in ' + Log, mbError, MB_OK, IDOK);
+      'Details are in ' + LogFile, mbError, MB_OK, IDOK);
 end;
 
 { ---------- uninstall ---------- }
