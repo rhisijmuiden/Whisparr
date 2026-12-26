@@ -1,7 +1,10 @@
 using System.Collections.Generic;
 using System.Linq;
 using FluentAssertions;
+using Moq;
 using NUnit.Framework;
+using NzbDrone.Common.Http;
+using NzbDrone.Core.Configuration;
 using NzbDrone.Core.MetadataSource;
 using NzbDrone.Core.MetadataSource.Tpdb;
 using NzbDrone.Core.Test.Framework;
@@ -92,7 +95,11 @@ namespace NzbDrone.Core.Test.MetadataSource
                 ""meta"": { ""current_page"": 2, ""last_page"": 40, ""per_page"": 2, ""total"": 80 }
             }";
 
-            var page = TpdbSiteBrowser.Parse(json, 1, 50);
+            Mocker.GetMock<IConfigService>().SetupGet(c => c.TpdbApiKey).Returns("key");
+            Mocker.GetMock<IHttpClient>().Setup(c => c.Get(It.IsAny<HttpRequest>())).Returns<HttpRequest>(r => new HttpResponse(r, new HttpHeader(), json));
+            Mocker.SetConstant<ITpdbApiClient>(Mocker.Resolve<TpdbApiClient>());
+
+            var page = Mocker.Resolve<TpdbSiteBrowser>().FetchListPage(1, 50);
 
             page.Page.Should().Be(2);
             page.TotalPages.Should().Be(40);

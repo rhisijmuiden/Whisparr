@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -6,10 +5,10 @@ using System.Net;
 using Newtonsoft.Json.Linq;
 using NLog;
 using NzbDrone.Common.Extensions;
-using NzbDrone.Common.Http;
 using NzbDrone.Core.Configuration;
 using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.MediaCover;
+using NzbDrone.Core.MetadataSource.SkyHook;
 using NzbDrone.Core.MetadataSource.Tpdb;
 using NzbDrone.Core.Tv;
 
@@ -21,6 +20,9 @@ namespace NzbDrone.Core.Movies
 
         /// <summary>Null when ThePornDB has no movie with this id.</summary>
         MovieInfo GetMovie(int tpdbId);
+
+        /// <summary>Name, description and images of a studio, without its scenes. Null when it is unknown.</summary>
+        Series GetStudio(int tpdbId);
         List<MovieInfo> Search(string term);
 
         /// <summary>Lets ThePornDB take a file name apart, the best match comes first.</summary>
@@ -30,7 +32,8 @@ namespace NzbDrone.Core.Movies
 
     public class MovieInfoProxy : IProvideMovieInfo
     {
-        private const string Resource = "movies";
+        private const string MoviesResource = "movies";
+        private const string SitesResource = "sites";
         private const int PageSize = 25;
 
         private readonly ITpdbApiClient _apiClient;
@@ -50,15 +53,39 @@ namespace NzbDrone.Core.Movies
         {
             EnsureApiKey();
 
-            try
-            {
-                return Map(_apiClient.GetItem(Resource, tpdbId.ToString(CultureInfo.InvariantCulture)));
-            }
-            catch (HttpException ex) when (ex.Response?.StatusCode == HttpStatusCode.NotFound)
+            return Map(GetItem(MoviesResource, tpdbId));
+        }
+
+        public Series GetStudio(int tpdbId)
+        {
+            EnsureApiKey();
+
+            var site = GetItem(SitesResource, tpdbId);
+
+            if (site == null || TpdbJson.SiteId(site) != tpdbId)
             {
                 return null;
             }
-            catch (NzbDroneClientException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+
+            var studio = TpdbResourceMapper.MapSite(site);
+
+            return new Series
+            {
+                TvdbId = tpdbId,
+                Title = MovieExtensions.CleanStudioName(studio.Title),
+                Overview = studio.Overview,
+                Network = studio.Network,
+                Images = studio.Images.Select(SkyHookProxy.MapImage).ToList()
+            };
+        }
+
+        private JObject GetItem(string resource, int tpdbId)
+        {
+            try
+            {
+                return _apiClient.GetItem(resource, tpdbId.ToString(CultureInfo.InvariantCulture));
+            }
+            catch (TpdbNotFoundException)
             {
                 return null;
             }
@@ -83,7 +110,7 @@ namespace NzbDrone.Core.Movies
         {
             EnsureApiKey();
 
-            var page = _apiClient.GetPage(Resource, query, 1, PageSize);
+            var page = _apiClient.GetPage(MoviesResource, query, 1, PageSize);
 
             return (page?.Data ?? new List<JObject>()).Select(Map)
                                                       .Where(m => m != null)
@@ -106,11 +133,10 @@ namespace NzbDrone.Core.Movies
                 return null;
             }
 
-            // "id" is a uuid, "_id" the number
-            var id = GetInt(item, "_id") ?? GetInt(item, "id");
-            var title = GetString(item, "title");
+            var id = TpdbJson.ItemId(item);
+            var title = TpdbJson.ToText(item["title"]);
 
-            if (id == null || title.IsNullOrWhiteSpace())
+            if (id == null || title == null)
             {
                 _logger.Debug("Skipping a movie from ThePornDB without id or title");
                 return null;
@@ -122,30 +148,24 @@ namespace NzbDrone.Core.Movies
             {
                 TpdbId = id.Value,
                 Title = title,
-                Overview = GetString(item, "description"),
-                ReleaseDate = GetDate(item, "date"),
-                Runtime = ToMinutes(GetInt(item, "duration")),
-                StudioTpdbId = GetInt(site, "id") ?? GetInt(item, "site_id") ?? 0,
-                StudioTitle = MovieExtensions.CleanStudioName(GetString(site, "name")),
-                StudioShortName = GetString(site, "short_name"),
-                Performers = (item["performers"] as JArray)?.OfType<JObject>().Select(MapPerformer).Where(p => p != null).ToList() ?? new List<Actor>(),
+                Overview = TpdbJson.ToText(item["description"]),
+                ReleaseDate = TpdbJson.ToDate(item["date"]),
+                Runtime = TpdbJson.DurationToMinutes(item["duration"]),
+                StudioTpdbId = TpdbResourceMapper.GetSiteId(item) ?? 0,
+                StudioTitle = MovieExtensions.CleanStudioName(TpdbJson.ToText(site?["name"])),
+                StudioShortName = TpdbJson.ToText(site?["short_name"]),
+                Performers = TpdbResourceMapper.MapPerformers(item).Select(SkyHookProxy.MapActors).ToList(),
                 Images = MapImages(item)
             };
-        }
-
-        /// <summary>
-        /// ThePornDB sends seconds. Anything under a minute (1 is common) means that the length is unknown.
-        /// </summary>
-        public static int ToMinutes(int? durationInSeconds)
-        {
-            return durationInSeconds is null or < 60 ? 0 : (int)Math.Round(durationInSeconds.Value / 60.0);
         }
 
         private static List<MediaCover.MediaCover> MapImages(JObject item)
         {
             var images = new List<MediaCover.MediaCover>();
-            var poster = GetString(item["posters"], "large") ?? GetString(item["posters"], "full") ?? GetString(item, "poster") ?? GetString(item, "image");
-            var background = GetString(item["background"], "large") ?? GetString(item["background"], "full") ?? GetString(item, "back_image");
+
+            // The full size is needlessly big for a poster on the page
+            var poster = TpdbJson.ToImageUrl((item["posters"] as JObject)?["large"]) ?? TpdbJson.ToImageUrl(item["posters"]) ?? TpdbJson.ToImageUrl(item["poster"]) ?? TpdbJson.ToImageUrl(item["image"]);
+            var background = TpdbJson.ToImageUrl((item["background"] as JObject)?["large"]) ?? TpdbJson.ToImageUrl(item["background"]) ?? TpdbJson.ToImageUrl(item["back_image"]);
 
             if (poster != null)
             {
@@ -158,73 +178,6 @@ namespace NzbDrone.Core.Movies
             }
 
             return images;
-        }
-
-        private static Actor MapPerformer(JObject item)
-        {
-            // The parent is the performer, the item itself the performer at this studio
-            var parent = item["parent"] as JObject;
-            var name = GetString(parent, "name") ?? GetString(item, "name");
-
-            if (name == null)
-            {
-                return null;
-            }
-
-            var performer = new Actor
-            {
-                Name = name,
-                TpdbId = GetInt(parent, "_id") ?? GetInt(item, "_id") ?? 0,
-                Gender = MapGender(GetString(parent?["extras"], "gender") ?? GetString(item["extra"], "gender"))
-            };
-
-            var image = GetString(parent, "image") ?? GetString(item, "face") ?? GetString(item, "image");
-
-            if (image != null)
-            {
-                performer.Images.Add(new MediaCover.MediaCover(MediaCoverTypes.Headshot, image));
-            }
-
-            return performer;
-        }
-
-        private static Gender MapGender(string gender)
-        {
-            return gender?.ToLowerInvariant() switch
-            {
-                "female" => Gender.Female,
-                "male" => Gender.Male,
-                _ => Gender.Other
-            };
-        }
-
-        private static string GetString(JToken token, string key)
-        {
-            var value = (token as JObject)?[key] as JValue;
-            var text = value?.Value == null ? null : Convert.ToString(value.Value, CultureInfo.InvariantCulture)?.Trim();
-
-            return text.IsNullOrWhiteSpace() ? null : text;
-        }
-
-        private static int? GetInt(JToken token, string key)
-        {
-            var text = GetString(token, key);
-
-            return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && value is >= 0 and <= int.MaxValue ? (int)value : null;
-        }
-
-        private static DateTime? GetDate(JObject item, string key)
-        {
-            var value = (item[key] as JValue)?.Value;
-
-            if (value is DateTime date)
-            {
-                return DateTime.SpecifyKind(date.Date, DateTimeKind.Utc);
-            }
-
-            return DateTime.TryParse(value as string, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed) && parsed.Year > 1900
-                ? parsed.Date
-                : null;
         }
     }
 }

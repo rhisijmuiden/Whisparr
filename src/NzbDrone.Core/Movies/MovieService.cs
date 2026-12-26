@@ -256,11 +256,16 @@ namespace NzbDrone.Core.Movies
                 slug = $"{slug}-{info.StudioTpdbId}".Trim('-');
             }
 
+            var details = GetStudioDetails(info);
+
             return _addSeriesService.AddSeries(new Series
             {
                 TvdbId = info.StudioTpdbId,
                 Title = info.StudioTitle,
                 TitleSlug = slug,
+                Overview = details?.Overview,
+                Network = details?.Network,
+                Images = details?.Images ?? new List<MediaCover.MediaCover>(),
                 RootFolderPath = options.RootFolderPath,
                 QualityProfileId = options.QualityProfileId,
                 MoviesOnly = true,
@@ -269,6 +274,20 @@ namespace NzbDrone.Core.Movies
                 Monitored = false,
                 MonitorNewItems = NewItemMonitorTypes.None
             });
+        }
+
+        // Only decoration, the movie can be added without it
+        private Series GetStudioDetails(MovieInfo info)
+        {
+            try
+            {
+                return _movieInfo.GetStudio(info.StudioTpdbId);
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug(ex, "No details for studio {0}", info.StudioTitle);
+                return null;
+            }
         }
 
         private static void Apply(MovieInfo info, Episode movie)

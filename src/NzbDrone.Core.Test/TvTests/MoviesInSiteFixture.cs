@@ -5,8 +5,8 @@ using FluentAssertions;
 using FluentValidation.Results;
 using Moq;
 using NUnit.Framework;
-using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.MetadataSource;
+using NzbDrone.Core.Movies;
 using NzbDrone.Core.Organizer;
 using NzbDrone.Core.Test.Framework;
 using NzbDrone.Core.Tv;
@@ -188,24 +188,15 @@ namespace NzbDrone.Core.Test.TvTests
         [Test]
         public void should_add_a_movie_studio_without_years()
         {
-            GivenSiteData();
             var studio = NewSite();
             studio.MoviesOnly = true;
+            studio.Seasons = new List<Season> { new Season { SeasonNumber = 2024 } };
 
             var result = Subject.AddSeries(studio);
 
             result.MoviesOnly.Should().BeTrue();
             result.Seasons.Should().BeEmpty();
-        }
-
-        [Test]
-        public void should_add_a_movie_studio_when_the_metadata_server_does_not_know_it()
-        {
-            Mocker.GetMock<IProvideSeriesInfo>().Setup(s => s.GetSeriesInfo(20)).Throws(new SeriesNotFoundException(20));
-            var studio = NewSite();
-            studio.MoviesOnly = true;
-
-            Subject.AddSeries(studio).Title.Should().Be("Studio");
+            Mocker.GetMock<IProvideSeriesInfo>().Verify(s => s.GetSeriesInfo(It.IsAny<int>()), Times.Never(), "that loads all scenes");
         }
     }
 
@@ -225,19 +216,20 @@ namespace NzbDrone.Core.Test.TvTests
         [Test]
         public void should_update_the_studio_but_not_add_scenes()
         {
-            var info = new Series { TvdbId = 20, Title = "New Name", Overview = "About", Seasons = new List<Season> { new Season { SeasonNumber = 2024 } } };
-            Mocker.GetMock<IProvideSeriesInfo>().Setup(s => s.GetSeriesInfo(20)).Returns(new Tuple<Series, List<Episode>>(info, new List<Episode> { new Episode { TvdbId = 1 } }));
+            Mocker.GetMock<IProvideMovieInfo>().SetupGet(s => s.HasApiKey).Returns(true);
+            Mocker.GetMock<IProvideMovieInfo>().Setup(s => s.GetStudio(20)).Returns(new Series { TvdbId = 20, Title = "Studio", Overview = "About" });
 
             Subject.Execute(new Core.Tv.Commands.RefreshSeriesCommand(new List<int> { 5 }));
 
             Mocker.GetMock<ISeriesService>().Verify(s => s.UpdateSeries(It.Is<Series>(x => x.Overview == "About" && x.MoviesOnly && x.Seasons.Count == 0), It.IsAny<bool>(), It.IsAny<bool>()), Times.AtLeastOnce());
+            Mocker.GetMock<IProvideSeriesInfo>().Verify(s => s.GetSeriesInfo(It.IsAny<int>()), Times.Never());
             Mocker.GetMock<IRefreshEpisodeService>().Verify(s => s.RefreshEpisodeInfo(It.IsAny<Series>(), It.IsAny<IEnumerable<Episode>>()), Times.Never());
         }
 
         [Test]
         public void should_not_mark_an_unknown_studio_as_deleted()
         {
-            Mocker.GetMock<IProvideSeriesInfo>().Setup(s => s.GetSeriesInfo(20)).Throws(new SeriesNotFoundException(20));
+            Mocker.GetMock<IProvideMovieInfo>().SetupGet(s => s.HasApiKey).Returns(true);
 
             Subject.Execute(new Core.Tv.Commands.RefreshSeriesCommand(new List<int> { 5 }));
 

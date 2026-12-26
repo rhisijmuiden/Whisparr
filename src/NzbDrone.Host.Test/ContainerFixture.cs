@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using DryIoc;
@@ -19,6 +20,7 @@ using NzbDrone.Core.Download.TrackedDownloads;
 using NzbDrone.Core.Indexers;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.Messaging.Events;
+using NzbDrone.Core.MetadataSource;
 using NzbDrone.Host;
 using NzbDrone.SignalR;
 using NzbDrone.Test.Common;
@@ -79,6 +81,15 @@ namespace NzbDrone.App.Test
 
             executor.Should().NotBeNull();
             executor.Should().BeAssignableTo<IExecute<RssSyncCommand>>();
+        }
+
+        [Test]
+        public void should_have_one_metadata_source()
+        {
+            // Func: count them without building them, that needs a config file
+            _container.GetServices<Func<IProvideSeriesInfo>>().Should().ContainSingle();
+            _container.GetServices<Func<ISearchForNewSeries>>().Should().ContainSingle();
+            _container.GetServices<Func<IProvideSiteSummary>>().Should().ContainSingle();
         }
 
         [Test]

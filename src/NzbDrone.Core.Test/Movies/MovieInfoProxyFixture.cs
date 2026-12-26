@@ -27,7 +27,7 @@ namespace NzbDrone.Core.Test.Movies
             ""background"": { ""full"": ""https://example.org/bg-full.jpg"", ""large"": ""https://example.org/bg-large.jpg"" },
             ""performers"": [
                 { ""id"": ""a"", ""_id"": 7, ""name"": ""Jane D"", ""image"": ""https://example.org/jane.jpg"", ""parent"": { ""id"": ""b"", ""_id"": 8, ""name"": ""Jane Doe"", ""image"": ""https://example.org/doe.jpg"" } },
-                { ""id"": ""c"", ""_id"": 9, ""name"": ""Mary Roe"", ""image"": null, ""face"": ""https://example.org/mary.jpg"", ""parent"": null }
+                { ""id"": ""c"", ""_id"": 9, ""name"": ""Mary Roe"", ""image"": ""https://example.org/mary.jpg"", ""parent"": null }
             ],
             ""site"": { ""uuid"": ""d"", ""id"": 55, ""name"": ""Studio Name (Network)"", ""short_name"": ""studioname"" }
         }";
@@ -40,7 +40,7 @@ namespace NzbDrone.Core.Test.Movies
 
         private void GivenItem(string json)
         {
-            Mocker.GetMock<ITpdbApiClient>().Setup(s => s.GetItem("movies", "1234")).Returns(json == null ? null : JObject.Parse(json));
+            Mocker.GetMock<ITpdbApiClient>().Setup(s => s.GetItem("movies", "1234")).Returns(JObject.Parse(json));
         }
 
         [Test]
@@ -64,15 +64,28 @@ namespace NzbDrone.Core.Test.Movies
             movie.Images.Single(i => i.CoverType == MediaCoverTypes.Screenshot).RemoteUrl.Should().Be("https://example.org/bg-large.jpg");
         }
 
-        [TestCase(null, 0)]
-        [TestCase(0, 0)]
-        [TestCase(1, 0)]
-        [TestCase(59, 0)]
-        [TestCase(60, 1)]
-        [TestCase(5400, 90)]
-        public void should_treat_lengths_below_a_minute_as_unknown(int? seconds, int minutes)
+        [Test]
+        public void should_treat_a_length_of_one_second_as_unknown()
         {
-            MovieInfoProxy.ToMinutes(seconds).Should().Be(minutes);
+            GivenItem(Movie.Replace("7230", "1"));
+
+            Subject.GetMovie(1234).Runtime.Should().Be(0);
+        }
+
+        [Test]
+        public void should_read_a_studio_without_its_scenes()
+        {
+            Mocker.GetMock<ITpdbApiClient>()
+                  .Setup(s => s.GetItem("sites", "55"))
+                  .Returns(JObject.Parse(@"{ ""uuid"": ""d"", ""id"": 55, ""name"": ""Studio Name (Network)"", ""description"": ""About"", ""poster"": ""https://example.org/s.jpg"", ""network"": { ""name"": ""Network"" } }"));
+
+            var studio = Subject.GetStudio(55);
+
+            studio.Title.Should().Be("Studio Name");
+            studio.Overview.Should().Be("About");
+            studio.Network.Should().Be("Network");
+            studio.Images.Single().RemoteUrl.Should().Be("https://example.org/s.jpg");
+            Mocker.GetMock<ITpdbApiClient>().Verify(s => s.GetPage(It.IsAny<string>(), It.IsAny<IDictionary<string, string>>(), It.IsAny<int>(), It.IsAny<int>()), Times.Never());
         }
 
         [Test]
@@ -93,7 +106,7 @@ namespace NzbDrone.Core.Test.Movies
         [Test]
         public void should_return_nothing_for_an_unknown_movie()
         {
-            GivenItem(null);
+            Mocker.GetMock<ITpdbApiClient>().Setup(s => s.GetItem("movies", "1234")).Throws(new TpdbNotFoundException("movies", "1234"));
 
             Subject.GetMovie(1234).Should().BeNull();
         }

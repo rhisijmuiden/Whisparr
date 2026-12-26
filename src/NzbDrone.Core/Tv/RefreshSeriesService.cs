@@ -14,6 +14,7 @@ using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.MetadataSource;
 using NzbDrone.Core.MetadataSource.Cache;
 using NzbDrone.Core.MetadataSource.SkyHook;
+using NzbDrone.Core.Movies;
 using NzbDrone.Core.Tv.Commands;
 using NzbDrone.Core.Tv.Events;
 
@@ -22,6 +23,7 @@ namespace NzbDrone.Core.Tv
     public class RefreshSeriesService : IExecute<RefreshSeriesCommand>
     {
         private readonly IProvideSeriesInfo _seriesInfo;
+        private readonly IProvideMovieInfo _movieInfo;
         private readonly ISeriesService _seriesService;
         private readonly IRefreshEpisodeService _refreshEpisodeService;
         private readonly IEventAggregator _eventAggregator;
@@ -33,6 +35,7 @@ namespace NzbDrone.Core.Tv
         private readonly Logger _logger;
 
         public RefreshSeriesService(IProvideSeriesInfo seriesInfo,
+                                    IProvideMovieInfo movieInfo,
                                     ISeriesService seriesService,
                                     IRefreshEpisodeService refreshEpisodeService,
                                     IEventAggregator eventAggregator,
@@ -44,6 +47,7 @@ namespace NzbDrone.Core.Tv
                                     Logger logger)
         {
             _seriesInfo = seriesInfo;
+            _movieInfo = movieInfo;
             _seriesService = seriesService;
             _refreshEpisodeService = refreshEpisodeService;
             _eventAggregator = eventAggregator;
@@ -63,6 +67,11 @@ namespace NzbDrone.Core.Tv
 
             _logger.ProgressInfo("Updating {0}", series.Title);
 
+            if (series.MoviesOnly)
+            {
+                return RefreshMovieStudio(series);
+            }
+
             Series seriesInfo;
             List<Episode> episodes;
 
@@ -71,15 +80,6 @@ namespace NzbDrone.Core.Tv
                 var tuple = _seriesInfo.GetSeriesInfo(series.TvdbId);
                 seriesInfo = tuple.Item1;
                 episodes = tuple.Item2;
-            }
-            catch (SeriesNotFoundException) when (series.MoviesOnly)
-            {
-                // Studios of movies are not always known as a site, that doesn't make them deleted
-                _logger.Debug("No site data for movie studio {0}", series.Title);
-                series.LastInfoSync = DateTime.UtcNow;
-                _seriesService.UpdateSeries(series, publishUpdatedEvent: false);
-
-                return series;
             }
             catch (SeriesNotFoundException)
             {
@@ -92,12 +92,6 @@ namespace NzbDrone.Core.Tv
                 }
 
                 throw;
-            }
-
-            if (series.MoviesOnly)
-            {
-                seriesInfo.Seasons = new List<Season>();
-                episodes = new List<Episode>();
             }
 
             if (series.TvdbId != seriesInfo.TvdbId)
@@ -143,13 +137,32 @@ namespace NzbDrone.Core.Tv
             series.LastAired = lastAiredEpisode?.AirDateUtc;
 
             _seriesService.UpdateSeries(series, publishUpdatedEvent: false);
-
-            if (!series.MoviesOnly)
-            {
-                _refreshEpisodeService.RefreshEpisodeInfo(series, episodes);
-            }
+            _refreshEpisodeService.RefreshEpisodeInfo(series, episodes);
 
             _logger.Debug("Finished series refresh for {0}", series.Title);
+            _eventAggregator.PublishEvent(new SeriesUpdatedEvent(series));
+
+            return series;
+        }
+
+        // A studio that is only there for its movies: without its scenes, and never marked as deleted
+        private Series RefreshMovieStudio(Series series)
+        {
+            var studio = _movieInfo.HasApiKey ? _movieInfo.GetStudio(series.TvdbId) : null;
+
+            if (studio == null)
+            {
+                _logger.Debug("No data at ThePornDB for movie studio {0}", series.Title);
+            }
+            else
+            {
+                series.Overview = studio.Overview;
+                series.Network = studio.Network;
+                series.Images = studio.Images;
+            }
+
+            series.LastInfoSync = DateTime.UtcNow;
+            _seriesService.UpdateSeries(series, publishUpdatedEvent: false);
             _eventAggregator.PublishEvent(new SeriesUpdatedEvent(series));
 
             return series;

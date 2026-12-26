@@ -165,19 +165,19 @@ namespace NzbDrone.Core.Tv
 
         private Series AddSkyhookData(Series newSeries)
         {
+            if (newSeries.MoviesOnly)
+            {
+                // The movie told which studio it is. Asking for the site would load all of its scenes.
+                newSeries.Seasons = new List<Season>();
+
+                return newSeries;
+            }
+
             Tuple<Series, List<Episode>> tuple;
 
             try
             {
                 tuple = _seriesInfo.GetSeriesInfo(newSeries.TvdbId);
-            }
-            catch (Exception ex) when (newSeries.MoviesOnly && newSeries.Title.IsNotNullOrWhiteSpace())
-            {
-                // The site data only decorates the studio, ThePornDB already told its name
-                _logger.Debug(ex, "No site data for studio {0}, using the name from the movie", newSeries);
-                newSeries.Seasons = new List<Season>();
-
-                return newSeries;
             }
             catch (SeriesNotFoundException)
             {
@@ -190,12 +190,6 @@ namespace NzbDrone.Core.Tv
             }
 
             var series = tuple.Item1;
-
-            if (newSeries.MoviesOnly)
-            {
-                series.MoviesOnly = true;
-                series.Seasons = new List<Season>();
-            }
 
             // If seasons were passed in on the new series use them, otherwise use the seasons from Skyhook
             newSeries.Seasons = newSeries.Seasons != null && newSeries.Seasons.Any() ? newSeries.Seasons : series.Seasons;

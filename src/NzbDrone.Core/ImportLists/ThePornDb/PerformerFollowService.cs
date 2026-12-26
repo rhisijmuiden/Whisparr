@@ -5,7 +5,6 @@ using System.Net;
 using Newtonsoft.Json.Linq;
 using NLog;
 using NzbDrone.Common.Extensions;
-using NzbDrone.Common.Http;
 using NzbDrone.Core.Configuration;
 using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.Messaging.Commands;
@@ -68,11 +67,11 @@ namespace NzbDrone.Core.ImportLists.TPDb
     /// </summary>
     public class PerformerFollowService : IPerformerFollowService
     {
-        private const string BaseUrl = "https://api.theporndb.net";
+        private const int MaxSearchResults = 30;
 
         private readonly IImportListFactory _importListFactory;
         private readonly IImportListStatusService _importListStatusService;
-        private readonly IHttpClient _httpClient;
+        private readonly ITpdbApiClient _client;
         private readonly IConfigService _configService;
         private readonly IMetadataResponseCache _cache;
         private readonly IManageCommandQueue _commandQueueManager;
@@ -82,7 +81,7 @@ namespace NzbDrone.Core.ImportLists.TPDb
 
         public PerformerFollowService(IImportListFactory importListFactory,
                                       IImportListStatusService importListStatusService,
-                                      IHttpClient httpClient,
+                                      ITpdbApiClient client,
                                       IConfigService configService,
                                       IMetadataResponseCache cache,
                                       IManageCommandQueue commandQueueManager,
@@ -92,7 +91,7 @@ namespace NzbDrone.Core.ImportLists.TPDb
         {
             _importListFactory = importListFactory;
             _importListStatusService = importListStatusService;
-            _httpClient = httpClient;
+            _client = client;
             _configService = configService;
             _cache = cache;
             _commandQueueManager = commandQueueManager;
@@ -110,14 +109,12 @@ namespace NzbDrone.Core.ImportLists.TPDb
                 return new List<PerformerSearchResult>();
             }
 
-            var apiKey = _configService.TpdbApiKey;
-
-            if (apiKey.IsNullOrWhiteSpace())
+            if (_configService.TpdbApiKey.IsNullOrWhiteSpace())
             {
                 throw new TpdbApiKeyMissingException();
             }
 
-            var results = _cache.Get("tpdb-performers", term, () => FetchPerformers(apiKey, term));
+            var results = _cache.Get("tpdb-performers", term, () => FetchPerformers(term));
             var followed = GetFollowedDefinitions()
                 .GroupBy(d => ((TPDbPerformerSettings)d.Settings).PerformerId?.Trim() ?? string.Empty, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
@@ -269,41 +266,16 @@ namespace NzbDrone.Core.ImportLists.TPDb
                                      .ToList();
         }
 
-        private List<PerformerSearchResult> FetchPerformers(string apiKey, string term)
+        private List<PerformerSearchResult> FetchPerformers(string term)
         {
-            var request = new HttpRequestBuilder(BaseUrl)
-                .Resource("performers")
-                .Accept(HttpAccept.Json)
-                .AddQueryParam("q", term)
-                .AddQueryParam("per_page", 30)
-                .Build();
-
-            request.Headers.Add("Authorization", $"Bearer {apiKey}");
-            request.SuppressHttpError = true;
-
-            var response = _httpClient.Get(request);
-
-            if (response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden)
-            {
-                throw new NzbDroneClientException(HttpStatusCode.BadRequest, "ThePornDB rejected the API key. Check it under Settings > Metadata Source.");
-            }
-
-            if (response.HasHttpError)
-            {
-                _logger.Warn("ThePornDB performer search failed with status {0}", response.StatusCode);
-                throw new HttpException(request, response);
-            }
-
-            return ParsePerformers(response.Content);
+            return ParsePerformers(_client.GetPage("performers", new Dictionary<string, string> { ["q"] = term }, 1, MaxSearchResults).Data);
         }
 
-        public static List<PerformerSearchResult> ParsePerformers(string json)
+        public static List<PerformerSearchResult> ParsePerformers(IEnumerable<JObject> data)
         {
-            var root = JObject.Parse(json);
-            var data = root["data"] as JArray ?? new JArray();
             var results = new List<PerformerSearchResult>();
 
-            foreach (var item in data.OfType<JObject>())
+            foreach (var item in data)
             {
                 var id = item.Value<string>("id") ?? item.Value<string>("_id");
                 var name = item.Value<string>("name");
