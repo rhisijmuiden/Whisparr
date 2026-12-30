@@ -63,7 +63,8 @@ import, rename, quality, history and wanted therefore keep working for movies.
 ```
 { id, tpdbId, title, year, releaseDate, overview, runtime, studioId, studioTitle, studioTitleSlug,
   studioTpdbId, performers: [{ name, image }], images: [{ coverType, url, remoteUrl }],
-  monitored, hasFile, episodeFileId, path, sizeOnDisk, qualityName, inLibrary }
+  monitored, hasFile, episodeFileId, path, sizeOnDisk, qualityName, inLibrary,
+  genres: [string], languages: [string], languageSource }
 ```
 
 `id` is the episode id, 0 when not in the library. `runtime` is in minutes. `images` has `poster` and/or
@@ -109,3 +110,30 @@ share a title: that goes to the review queue. Only the video hash replaces a fil
 
 `NamingConfig.MovieFormat`, default `{Movie Title} ({Release Year}) [{Quality Full}]`, below
 `<studio folder>/Movies/`. Only used when renaming is on.
+
+## C. Filters
+
+The Movies page and the results of Add movie can be filtered on genre, language, studio, performer, quality, year and
+length. Every genre, language, studio, performer and quality can be asked for (include) or left out (exclude).
+
+### Data
+
+* `Episodes.Genres` (migration 229, nullable list of strings): the names of the `tags` of a movie at ThePornDB, trimmed,
+  without doubles (ignoring case), in the order of ThePornDB. Missing or odd values count as none. Scenes keep it empty.
+* Movies that are already in the library get their genres from a refresh. The migration makes that refresh due at once.
+* ThePornDB gives a movie no language. `languages` are lower case ISO 639-1 codes when known, otherwise the
+  code as it came. `languageSource` tells where they come from:
+  * `file`: the audio tracks of the file, without `und` and empty values.
+  * `studio`: the language of the studio in the site catalog. An indication, not a fact.
+  * `null`: unknown, `languages` is empty.
+* `GET /movie` and `GET /movie/lookup` both give these fields. No list may cost one query per movie, and none may load the
+  whole site catalog (over 100000 rows).
+
+### Rules (in the browser)
+
+* Between groups: and. Exclude always wins from include.
+* Inside a group include means any of the chosen values; genres and performers can be switched to all of them.
+* `unknown` can be chosen for genre, language and quality: movies without a value. A movie without a year or length falls
+  outside a year or length range.
+* Counts next to a value are the number of movies that have it with all other groups applied.
+* The filter of the Movies page is remembered in the browser, the one of Add movie is not.
