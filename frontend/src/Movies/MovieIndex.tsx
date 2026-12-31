@@ -15,6 +15,7 @@ import SelectInput, { SelectInputOption } from 'Components/Form/SelectInput';
 import Icon from 'Components/Icon';
 import Button from 'Components/Link/Button';
 import Link from 'Components/Link/Link';
+import SpinnerButton from 'Components/Link/SpinnerButton';
 import LoadingIndicator from 'Components/Loading/LoadingIndicator';
 import PageContent from 'Components/Page/PageContent';
 import PageContentBody from 'Components/Page/PageContentBody';
@@ -31,6 +32,20 @@ import getPathWithUrlBase from 'Utilities/getPathWithUrlBase';
 import formatBytes from 'Utilities/Number/formatBytes';
 import translate from 'Utilities/String/translate';
 import MovieDetailsModal from './Details/MovieDetailsModal';
+import {
+  applyFilter,
+  buildIndex,
+  countActive,
+  EMPTY_FILTER,
+  getValueKey,
+  MovieFilter,
+  normalizeText,
+  parseFilter,
+  setMode,
+} from './Filter/movieFilter';
+import MovieFilterButton from './Filter/MovieFilterButton';
+import MovieFilterChips from './Filter/MovieFilterChips';
+import MovieFilterPanel from './Filter/MovieFilterPanel';
 import Movie from './Movie';
 import { describeApiError } from './movieErrors';
 import MovieGrid from './MovieGrid';
@@ -39,12 +54,13 @@ import useMovies, { MOVIES_PATH, useToggleMovieMonitored } from './useMovies';
 import styles from './MovieIndex.css';
 
 const VIEW_STORAGE_KEY = 'whisparr.movies.view';
+const FILTER_STORAGE_KEY = 'whisparr.movies.filter';
 
-type MovieFilter = 'all' | 'onDisk' | 'missing' | 'monitored';
+type MovieStatus = 'all' | 'onDisk' | 'missing' | 'monitored';
 type MovieSort = 'title' | 'year' | 'added' | 'studio';
 
 interface View {
-  filter: MovieFilter;
+  filter: MovieStatus;
   sort: MovieSort;
   descending: boolean;
 }
@@ -55,19 +71,21 @@ const DEFAULT_VIEW: View = {
   descending: false,
 };
 
-const FILTERS: { key: MovieFilter; label: string }[] = [
+const FILTERS: { key: MovieStatus; label: string }[] = [
   { key: 'all', label: 'All' },
   { key: 'onDisk', label: 'MovieOnDisk' },
   { key: 'missing', label: 'Missing' },
   { key: 'monitored', label: 'Monitored' },
 ];
 
-const PREDICATES: Record<MovieFilter, (movie: Movie) => boolean> = {
+const PREDICATES: Record<MovieStatus, (movie: Movie) => boolean> = {
   all: () => true,
   onDisk: (movie) => movie.hasFile,
   missing: (movie) => !movie.hasFile,
   monitored: (movie) => movie.monitored,
 };
+
+const SORTS: MovieSort[] = ['title', 'year', 'added', 'studio'];
 
 const collator = new Intl.Collator('en', {
   numeric: true,
@@ -78,13 +96,6 @@ function sortTitle(title = '') {
   return title.replace(/^(the|a|an)\s+/i, '');
 }
 
-function normalize(value = '') {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-}
-
 function loadView(): View {
   try {
     const stored = window.localStorage.getItem(VIEW_STORAGE_KEY);
@@ -92,9 +103,27 @@ function loadView(): View {
       ? { ...DEFAULT_VIEW, ...(JSON.parse(stored) as Partial<View>) }
       : DEFAULT_VIEW;
 
-    return view.filter in PREDICATES ? view : DEFAULT_VIEW;
+    return view.filter in PREDICATES && SORTS.includes(view.sort)
+      ? view
+      : DEFAULT_VIEW;
   } catch {
     return DEFAULT_VIEW;
+  }
+}
+
+function loadFilter(): MovieFilter {
+  try {
+    return parseFilter(window.localStorage.getItem(FILTER_STORAGE_KEY));
+  } catch {
+    return EMPTY_FILTER;
+  }
+}
+
+function remember(key: string, value: unknown) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Private mode or storage full, it just won't be remembered
   }
 }
 
@@ -133,6 +162,9 @@ function MovieIndex() {
   const wasRefreshing = usePrevious(isRefreshing);
 
   const [view, setView] = useState<View>(loadView);
+  const [filter, setFilter] = useState<MovieFilter>(loadFilter);
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const filterButtonRef = useRef<HTMLButtonElement>(null);
   const [term, setTerm] = useState('');
 
   // /movies?movie=12 opens the details of that movie
@@ -141,12 +173,12 @@ function MovieIndex() {
   );
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(VIEW_STORAGE_KEY, JSON.stringify(view));
-    } catch {
-      // Private mode or storage full, the view just won't be remembered
-    }
+    remember(VIEW_STORAGE_KEY, view);
   }, [view]);
+
+  useEffect(() => {
+    remember(FILTER_STORAGE_KEY, filter);
+  }, [filter]);
 
   useEffect(() => {
     if (wasRefreshing && !isRefreshing) {
@@ -155,12 +187,15 @@ function MovieIndex() {
   }, [wasRefreshing, isRefreshing, queryClient]);
 
   // Everything that only depends on the library, so typing stays fast
+  const filterIndex = useMemo(() => buildIndex(movies), [movies]);
+
   const indexed = useMemo(
     () =>
-      movies.map((movie) => ({
+      filterIndex.items.map(({ movie, keys }) => ({
         movie,
+        keys,
         title: sortTitle(movie.title),
-        text: normalize(
+        text: normalizeText(
           [
             movie.title,
             movie.studioTitle,
@@ -169,7 +204,7 @@ function MovieIndex() {
           ].join(' ')
         ),
       })),
-    [movies]
+    [filterIndex]
   );
 
   const sorted = useMemo(() => {
@@ -189,13 +224,18 @@ function MovieIndex() {
     });
   }, [indexed, view.sort, view.descending]);
 
-  const found = useMemo(() => {
-    const words = normalize(term).split(/\s+/).filter(Boolean);
+  const searched = useMemo(() => {
+    const words = normalizeText(term).split(/\s+/).filter(Boolean);
 
-    return sorted
-      .filter(({ text }) => words.every((word) => text.includes(word)))
-      .map(({ movie }) => movie);
+    return sorted.filter(({ text }) =>
+      words.every((word) => text.includes(word))
+    );
   }, [sorted, term]);
+
+  const { matches: found, counts: facetCounts } = useMemo(
+    () => applyFilter(searched, filter, PREDICATES[view.filter]),
+    [searched, filter, view.filter]
+  );
 
   const counts = useMemo(
     () =>
@@ -204,7 +244,7 @@ function MovieIndex() {
           ...acc,
           [key]: found.filter(PREDICATES[key]).length,
         }),
-        {} as Record<MovieFilter, number>
+        {} as Record<MovieStatus, number>
       ),
     [found]
   );
@@ -244,13 +284,42 @@ function MovieIndex() {
     setView((v) => ({ ...v, descending: !v.descending }));
   }, []);
 
-  const handleFilterPress = useCallback((filter: MovieFilter) => {
-    setView((v) => ({ ...v, filter }));
+  const handleStatusPress = useCallback((status: MovieStatus) => {
+    setView((v) => ({ ...v, filter: status }));
+  }, []);
+
+  const handleFilterOpen = useCallback(() => {
+    setIsFilterOpen(true);
+  }, []);
+
+  const focusFilterButton = useCallback(() => {
+    window.setTimeout(() => filterButtonRef.current?.focus());
+  }, []);
+
+  const handleFilterClose = useCallback(() => {
+    setIsFilterOpen(false);
+    focusFilterButton();
+  }, [focusFilterButton]);
+
+  // From the details of a movie: a fresh start, so all movies of it are there
+  const handleGenrePress = useCallback((genre: string) => {
+    setOpenId(null);
+    setTerm('');
+    setView((v) => ({ ...v, filter: 'all' }));
+    setFilter(
+      setMode(
+        EMPTY_FILTER,
+        'genre',
+        { key: getValueKey('genre', genre), label: genre },
+        'include'
+      )
+    );
   }, []);
 
   const handleResetPress = useCallback(() => {
     setTerm('');
     setView((v) => ({ ...v, filter: 'all' }));
+    setFilter(EMPTY_FILTER);
   }, []);
 
   const handleAddPress = useCallback(() => {
@@ -314,11 +383,20 @@ function MovieIndex() {
         {movies.length ? (
           <>
             <div className={styles.controls}>
-              <MovieSearchField
-                value={term}
-                label={translate('MovieFilterPlaceholder')}
-                onChange={setTerm}
-              />
+              <div className={styles.searchRow}>
+                <MovieSearchField
+                  value={term}
+                  label={translate('MovieFilterPlaceholder')}
+                  onChange={setTerm}
+                />
+
+                <MovieFilterButton
+                  ref={filterButtonRef}
+                  activeCount={countActive(filter)}
+                  isOpen={isFilterOpen}
+                  onPress={handleFilterOpen}
+                />
+              </div>
 
               <div
                 className={styles.filters}
@@ -334,7 +412,7 @@ function MovieIndex() {
                       styles.filter,
                       view.filter === key && styles.filterSelected
                     )}
-                    onClick={() => handleFilterPress(key)}
+                    onClick={() => handleStatusPress(key)}
                   >
                     {translate(label)}
                     <span className={styles.count}>
@@ -375,6 +453,12 @@ function MovieIndex() {
                 </Link>
               </div>
             </div>
+
+            <MovieFilterChips
+              filter={filter}
+              onEmpty={focusFilterButton}
+              onChange={setFilter}
+            />
 
             <div className={styles.summary} role="status">
               {translate(
@@ -444,11 +528,33 @@ function MovieIndex() {
         ) : null}
       </PageContentBody>
 
+      <MovieFilterPanel
+        isOpen={isFilterOpen}
+        filter={filter}
+        index={filterIndex}
+        counts={facetCounts}
+        resultCount={visible.length}
+        noGenresMessage={
+          <>
+            <span>{translate('MovieFilterNoGenres')}</span>
+            <SpinnerButton
+              isSpinning={isRefreshing}
+              onPress={handleRefreshPress}
+            >
+              <Icon name={icons.REFRESH} /> {translate('RefreshMovies')}
+            </SpinnerButton>
+          </>
+        }
+        onChange={setFilter}
+        onClose={handleFilterClose}
+      />
+
       <MovieDetailsModal
         movie={openMovie}
         isSavingMonitored={savingId === openId}
         monitorError={monitorError}
         onToggleMonitored={toggleMonitored}
+        onGenrePress={handleGenrePress}
         onModalClose={handleModalClose}
       />
     </PageContent>

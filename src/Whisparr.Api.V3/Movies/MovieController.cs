@@ -13,6 +13,7 @@ using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.Events;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.Messaging.Events;
+using NzbDrone.Core.MetadataSource.SiteCatalog;
 using NzbDrone.Core.Movies;
 using NzbDrone.Core.Tv;
 using NzbDrone.SignalR;
@@ -31,6 +32,7 @@ namespace Whisparr.Api.V3.Movies
         private readonly IProvideMovieInfo _movieInfo;
         private readonly ISeriesService _seriesService;
         private readonly IMediaFileService _mediaFileService;
+        private readonly ISiteCatalogService _siteCatalogService;
         private readonly IManageCommandQueue _commandQueueManager;
         private readonly IBroadcastSignalRMessage _signalRBroadcaster;
 
@@ -38,6 +40,7 @@ namespace Whisparr.Api.V3.Movies
                                IProvideMovieInfo movieInfo,
                                ISeriesService seriesService,
                                IMediaFileService mediaFileService,
+                               ISiteCatalogService siteCatalogService,
                                IManageCommandQueue commandQueueManager,
                                IBroadcastSignalRMessage signalRBroadcaster)
         {
@@ -45,6 +48,7 @@ namespace Whisparr.Api.V3.Movies
             _movieInfo = movieInfo;
             _seriesService = seriesService;
             _mediaFileService = mediaFileService;
+            _siteCatalogService = siteCatalogService;
             _commandQueueManager = commandQueueManager;
             _signalRBroadcaster = signalRBroadcaster;
         }
@@ -80,7 +84,9 @@ namespace Whisparr.Api.V3.Movies
                 studios[studioId] = _seriesService.FindByTvdbId(studioId);
             }
 
-            return results.Select(r => library.GetValueOrDefault(r.TpdbId) ?? r.ToResource(studios.GetValueOrDefault(r.StudioTpdbId))).ToList();
+            var languages = GetStudioLanguages(results.Where(r => !library.ContainsKey(r.TpdbId)).Select(r => r.StudioTpdbId));
+
+            return results.Select(r => library.GetValueOrDefault(r.TpdbId) ?? r.ToResource(studios.GetValueOrDefault(r.StudioTpdbId), languages.GetValueOrDefault(r.StudioTpdbId))).ToList();
         }
 
         private List<MovieInfo> Search(string term)
@@ -199,7 +205,21 @@ namespace Whisparr.Api.V3.Movies
             var fileIds = movies.Where(m => m.HasFile).Select(m => m.EpisodeFileId).Distinct().ToList();
             var files = fileIds.Any() ? _mediaFileService.GetFiles(fileIds).ToDictionary(f => f.Id) : new Dictionary<int, EpisodeFile>();
 
-            return movies.Select(m => m.ToMovieResource(studios.GetValueOrDefault(m.SeriesId), files.GetValueOrDefault(m.EpisodeFileId))).ToList();
+            var languages = GetStudioLanguages(studios.Values.Select(s => s.TvdbId));
+
+            return movies.Select(m =>
+            {
+                var studio = studios.GetValueOrDefault(m.SeriesId);
+
+                return m.ToMovieResource(studio, files.GetValueOrDefault(m.EpisodeFileId), languages.GetValueOrDefault(studio?.TvdbId ?? 0));
+            }).ToList();
+        }
+
+        private Dictionary<int, string> GetStudioLanguages(IEnumerable<int> studioTpdbIds)
+        {
+            var ids = studioTpdbIds.Where(i => i > 0).Distinct().ToList();
+
+            return ids.Any() ? _siteCatalogService.GetLanguages(ids) : new Dictionary<int, string>();
         }
 
         private void Broadcast(ModelAction action, MovieResource resource)

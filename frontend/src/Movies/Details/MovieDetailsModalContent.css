@@ -88,6 +88,13 @@
   font-size: 15px;
 }
 
+.factNote {
+  display: block;
+  color: var(--helpTextColor);
+  font-weight: 400;
+  font-size: 13px;
+}
+
 .inlineLink {
   composes: link from '~Components/Link/Link.css';
 

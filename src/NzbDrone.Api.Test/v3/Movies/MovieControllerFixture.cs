@@ -10,7 +10,9 @@ using NzbDrone.Core.Datastore;
 using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.IndexerSearch;
 using NzbDrone.Core.MediaFiles;
+using NzbDrone.Core.MediaFiles.MediaInfo;
 using NzbDrone.Core.Messaging.Commands;
+using NzbDrone.Core.MetadataSource.SiteCatalog;
 using NzbDrone.Core.Movies;
 using NzbDrone.Core.Tv;
 using NzbDrone.Test.Common;
@@ -31,7 +33,21 @@ namespace NzbDrone.Api.Test.v3.Movies
 
             Mocker.GetMock<ISeriesService>().Setup(s => s.GetSeries(It.IsAny<IEnumerable<int>>())).Returns(new List<Core.Tv.Series> { new Core.Tv.Series { Id = 5, TvdbId = 9, Title = "Studio", Path = "/movies/Studio" } });
             Mocker.GetMock<IProvideMovieInfo>().SetupGet(s => s.HasApiKey).Returns(true);
+            GivenStudioLanguages(new Dictionary<int, string>());
             Subject.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
+        }
+
+        private void GivenStudioLanguages(Dictionary<int, string> languages)
+        {
+            Mocker.GetMock<ISiteCatalogService>().Setup(s => s.GetLanguages(It.IsAny<IEnumerable<int>>())).Returns(languages);
+        }
+
+        private void GivenFile(params string[] audioLanguages)
+        {
+            _movie.EpisodeFileId = 12;
+
+            var file = new EpisodeFile { Id = 12, RelativePath = "a.mkv", MediaInfo = audioLanguages == null ? null : new MediaInfoModel { AudioLanguages = new List<string>(audioLanguages) } };
+            Mocker.GetMock<IMediaFileService>().Setup(s => s.GetFiles(It.IsAny<IEnumerable<int>>())).Returns(new List<EpisodeFile> { file });
         }
 
         [TestCase(true)]
@@ -116,6 +132,80 @@ namespace NzbDrone.Api.Test.v3.Movies
             Mocker.GetMock<IMediaFileService>().Setup(s => s.GetFiles(It.IsAny<IEnumerable<int>>())).Returns(new List<EpisodeFile> { new EpisodeFile { Id = 12, Size = 100, RelativePath = "a.mkv" } });
 
             Subject.GetMovies().Should().ContainSingle().Which.HasFile.Should().BeTrue();
+        }
+
+        [Test]
+        public void should_give_genres_and_the_languages_of_the_file()
+        {
+            GivenFile("eng", "und", "", "en", "ger");
+            GivenStudioLanguages(new Dictionary<int, string> { { 9, "fr" } });
+            _movie.Genres = new List<string> { "Drama" };
+            Mocker.GetMock<IMovieService>().Setup(s => s.GetMovies()).Returns(new List<Episode> { _movie });
+
+            var movie = Subject.GetMovies()[0];
+
+            movie.Genres.Should().Equal("Drama");
+            movie.Languages.Should().Equal("en", "de");
+            movie.LanguageSource.Should().Be("file");
+        }
+
+        [TestCase(null)]
+        [TestCase("und")]
+        public void should_fall_back_to_the_language_of_the_studio(string audioLanguage)
+        {
+            GivenFile(audioLanguage == null ? null : new[] { audioLanguage });
+            GivenStudioLanguages(new Dictionary<int, string> { { 9, "fr" } });
+            Mocker.GetMock<IMovieService>().Setup(s => s.GetMovies()).Returns(new List<Episode> { _movie });
+
+            var movie = Subject.GetMovies()[0];
+
+            movie.Languages.Should().Equal("fr");
+            movie.LanguageSource.Should().Be("studio");
+        }
+
+        [Test]
+        public void should_leave_an_unknown_language_empty()
+        {
+            _movie.Genres = null;
+            Mocker.GetMock<IMovieService>().Setup(s => s.GetMovies()).Returns(new List<Episode> { _movie });
+
+            var movie = Subject.GetMovies()[0];
+
+            movie.Genres.Should().BeEmpty();
+            movie.Languages.Should().BeEmpty();
+            movie.LanguageSource.Should().BeNull();
+        }
+
+        [Test]
+        public void should_ask_the_studio_languages_of_a_list_once()
+        {
+            Mocker.GetMock<IMovieService>().Setup(s => s.GetMovies()).Returns(new List<Episode> { _movie, new Episode { Id = 22, SeriesId = 5, TvdbId = 78, ItemType = EpisodeItemType.Movie } });
+
+            Subject.GetMovies().Should().HaveCount(2);
+
+            Mocker.GetMock<ISiteCatalogService>().Verify(s => s.GetLanguages(It.IsAny<IEnumerable<int>>()), Times.Once());
+            Mocker.GetMock<ISiteCatalogService>().Verify(s => s.GetEntries(It.IsAny<IEnumerable<int>>()), Times.Never());
+        }
+
+        [Test]
+        public void should_give_genres_and_studio_language_of_search_results()
+        {
+            GivenStudioLanguages(new Dictionary<int, string> { { 9, "fr" } });
+            Mocker.GetMock<IMovieService>().Setup(s => s.GetMovies()).Returns(new List<Episode>());
+            Mocker.GetMock<IProvideMovieInfo>().Setup(s => s.Search("foo")).Returns(new List<MovieInfo>
+            {
+                new MovieInfo { TpdbId = 77, Title = "Foo", StudioTpdbId = 9, Genres = new List<string> { "Drama" } },
+                new MovieInfo { TpdbId = 78, Title = "Foo 2" }
+            });
+
+            var result = Subject.Lookup("foo");
+
+            result[0].Genres.Should().Equal("Drama");
+            result[0].Languages.Should().Equal("fr");
+            result[0].LanguageSource.Should().Be("studio");
+            result[1].Genres.Should().BeEmpty();
+            result[1].Languages.Should().BeEmpty();
+            result[1].LanguageSource.Should().BeNull();
         }
     }
 }

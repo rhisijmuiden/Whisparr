@@ -31,6 +31,7 @@ namespace NzbDrone.Core.Test.Movies
                 { ""id"": ""a"", ""_id"": 7, ""name"": ""Jane D"", ""image"": ""https://example.org/jane.jpg"", ""parent"": { ""id"": ""b"", ""_id"": 8, ""name"": ""Jane Doe"", ""image"": ""https://example.org/doe.jpg"" } },
                 { ""id"": ""c"", ""_id"": 9, ""name"": ""Mary Roe"", ""image"": ""https://example.org/mary.jpg"", ""parent"": null }
             ],
+            ""tags"": [ { ""id"": 3, ""name"": ""Drama"" }, { ""id"": 1, ""name"": "" Comedy "" }, { ""id"": 9, ""name"": ""drama"" } ],
             ""site"": { ""uuid"": ""d"", ""id"": 55, ""name"": ""Studio Name (Network)"", ""short_name"": ""studioname"" }
         }";
 
@@ -66,6 +67,30 @@ namespace NzbDrone.Core.Test.Movies
             movie.Performers[1].Images.Single().RemoteUrl.Should().Be("https://example.org/mary.jpg");
             movie.Images.Single(i => i.CoverType == MediaCoverTypes.Poster).RemoteUrl.Should().Be("https://example.org/large.jpg");
             movie.Images.Single(i => i.CoverType == MediaCoverTypes.Screenshot).RemoteUrl.Should().Be("https://example.org/bg-large.jpg");
+        }
+
+        [Test]
+        public void should_read_the_tags_as_genres()
+        {
+            GivenItem(Movie);
+
+            Subject.GetMovie(1234).Genres.Should().Equal("Drama", "Comedy");
+        }
+
+        [TestCase("{ }", "")]
+        [TestCase(@"{ ""tags"": null }", "")]
+        [TestCase(@"{ ""tags"": ""Drama"" }", "")]
+        [TestCase(@"{ ""tags"": { ""name"": ""Drama"" } }", "")]
+        [TestCase(@"{ ""tags"": [] }", "")]
+        [TestCase(@"{ ""tags"": [null, ""text"", 5, [], {}, { ""id"": 2 }, { ""name"": null }, { ""name"": ""  "" }, { ""name"": {} }, { ""name"": ""Drama"" }] }", "Drama")]
+        public void should_survive_odd_tags(string json, string expected)
+        {
+            var item = JObject.Parse(json);
+            item["_id"] = 1234;
+            item["title"] = "Foo";
+            GivenItem(item.ToString());
+
+            string.Join(",", Subject.GetMovie(1234).Genres).Should().Be(expected);
         }
 
         [Test]

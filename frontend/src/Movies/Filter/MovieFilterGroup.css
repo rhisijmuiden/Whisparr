@@ -1,0 +1,213 @@
+.group {
+  border-bottom: 1px solid var(--hairline);
+}
+
+.header {
+  margin: 0;
+  font-size: 15px;
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  padding: 0 24px;
+  width: 100%;
+  height: 52px;
+  border: 0;
+  background: transparent;
+  color: var(--defaultColor);
+  text-align: left;
+  font-weight: 600;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.toggle:hover {
+  background-color: var(--surface3);
+}
+
+.toggle:focus-visible {
+  outline: 2px solid var(--primaryColor);
+  outline-offset: -3px;
+}
+
+.selectedCount {
+  color: var(--linkColor);
+  font-weight: 500;
+  font-size: 13px;
+}
+
+.caret {
+  margin-left: auto;
+  color: var(--helpTextColor);
+  transition: transform 150ms ease;
+}
+
+.caretOpen {
+  transform: rotate(180deg);
+}
+
+.body {
+  padding: 2px 24px 20px;
+}
+
+.search {
+  position: relative;
+  margin-bottom: 12px;
+}
+
+.searchIcon {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  color: var(--helpTextColor);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.searchInput {
+  composes: input from '~Components/Form/Input.css';
+
+  padding-left: 36px;
+  height: 38px;
+}
+
+.searchInput::placeholder {
+  color: var(--helpTextColor);
+  opacity: 1;
+}
+
+.match {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+
+  margin-bottom: 8px;
+}
+
+.matchOption {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+
+  margin: 0;
+  min-height: 28px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.matchOption input {
+  flex: 0 0 auto;
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--helpTextColor);
+  border-radius: 50%;
+  background-color: var(--inputBackgroundColor);
+  cursor: pointer;
+  appearance: none;
+}
+
+.matchOption input:checked {
+  border: 5px solid var(--primaryColor);
+}
+
+.matchOption input:focus-visible {
+  outline: 2px solid var(--primaryColor);
+  outline-offset: 2px;
+}
+
+.columns {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+
+  margin-bottom: 4px;
+  color: var(--helpTextColor);
+  font-size: 12px;
+}
+
+.columns span {
+  width: 52px;
+  text-align: center;
+}
+
+.values {
+  margin: 0 0 0 -10px;
+  padding: 0;
+  list-style: none;
+}
+
+.more {
+  margin-top: 8px;
+  padding: 6px 0;
+  border: 0;
+  border-radius: var(--radiusSmall);
+  background: transparent;
+  color: var(--linkColor);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.more:hover {
+  color: var(--linkHoverColor);
+  text-decoration: underline;
+}
+
+.more:focus-visible {
+  outline: 2px solid var(--primaryColor);
+  outline-offset: 2px;
+}
+
+.nothing,
+.note {
+  margin: 8px 0 0;
+  color: var(--helpTextColor);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.empty {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 12px;
+
+  color: var(--helpTextColor);
+  line-height: 1.5;
+}
+
+@media only screen and (max-width: $breakpointSmall) {
+  .toggle {
+    padding: 0 16px;
+  }
+
+  .body {
+    padding: 2px 16px 20px;
+  }
+
+  .searchInput {
+    height: 44px;
+    font-size: 16px;
+  }
+
+  .matchOption {
+    min-height: 40px;
+  }
+
+  .columns span {
+    width: 56px;
+  }
+
+  .more {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .caret {
+    transition: none;
+  }
+}

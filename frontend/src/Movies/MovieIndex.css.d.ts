@@ -10,6 +10,7 @@ interface CssExports {
   'message': string;
   'messageIcon': string;
   'messageTitle': string;
+  'searchRow': string;
   'sort': string;
   'sortField': string;
   'sortLabel': string;

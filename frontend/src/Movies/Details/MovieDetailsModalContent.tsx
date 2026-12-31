@@ -15,6 +15,7 @@ import ModalHeader from 'Components/Modal/ModalHeader';
 import useModalOpenState from 'Helpers/Hooks/useModalOpenState';
 import usePrevious from 'Helpers/Hooks/usePrevious';
 import { icons, kinds } from 'Helpers/Props';
+import { getLanguageName } from 'Movies/Filter/movieFilter';
 import Movie from 'Movies/Movie';
 import MoviePoster, { getPosterUrls } from 'Movies/MoviePoster';
 import { MOVIES_PATH } from 'Movies/useMovies';
@@ -25,6 +26,7 @@ import formatBytes from 'Utilities/Number/formatBytes';
 import formatRuntime from 'Utilities/Number/formatRuntime';
 import translate from 'Utilities/String/translate';
 import DeleteMovieModal from './DeleteMovieModal';
+import GenreList from './GenreList';
 import MovieInteractiveSearchModal from './MovieInteractiveSearchModal';
 import PerformerList from './PerformerList';
 import styles from './MovieDetailsModalContent.css';
@@ -34,6 +36,7 @@ interface MovieDetailsModalContentProps {
   isSavingMonitored: boolean;
   monitorError: string | null;
   onToggleMonitored: (id: number, monitored: boolean) => void;
+  onGenrePress: (genre: string) => void;
   onModalClose: () => void;
 }
 
@@ -42,6 +45,7 @@ function MovieDetailsModalContent({
   isSavingMonitored,
   monitorError,
   onToggleMonitored,
+  onGenrePress,
   onModalClose,
 }: MovieDetailsModalContentProps) {
   const {
@@ -55,6 +59,9 @@ function MovieDetailsModalContent({
     studioTitle,
     studioTitleSlug,
     performers = [],
+    genres,
+    languages,
+    languageSource,
     images,
     monitored,
     hasFile,
@@ -212,9 +219,34 @@ function MovieDetailsModalContent({
                   <dd>{formatRuntime(runtime)}</dd>
                 </div>
               ) : null}
+
+              {languages?.length ? (
+                <div>
+                  <dt>
+                    {translate(
+                      languages.length === 1 ? 'Language' : 'Languages'
+                    )}
+                  </dt>
+                  <dd>
+                    {languages.map(getLanguageName).join(', ')}
+                    {languageSource === 'studio' ? (
+                      <span className={styles.factNote}>
+                        {translate('MovieLanguageFromStudio')}
+                      </span>
+                    ) : null}
+                  </dd>
+                </div>
+              ) : null}
             </dl>
 
             {overview ? <p className={styles.overview}>{overview}</p> : null}
+
+            {genres?.length ? (
+              <section>
+                <h3 className={styles.sectionTitle}>{translate('Genres')}</h3>
+                <GenreList genres={genres} onGenrePress={onGenrePress} />
+              </section>
+            ) : null}
 
             {performers.length ? (
               <section>

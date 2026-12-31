@@ -31,6 +31,11 @@ interface Movie {
   sizeOnDisk?: number;
   qualityName?: string;
   inLibrary: boolean;
+  genres?: string[];
+  // ISO 639-1 codes when known
+  languages?: string[];
+  // 'studio' is an indication based on the studio, not a fact
+  languageSource?: 'file' | 'studio' | null;
 }
 
 export default Movie;

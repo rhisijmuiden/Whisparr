@@ -8,6 +8,7 @@ interface MovieDetailsModalProps {
   isSavingMonitored: boolean;
   monitorError: string | null;
   onToggleMonitored: (id: number, monitored: boolean) => void;
+  onGenrePress: (genre: string) => void;
   onModalClose: () => void;
 }
 
