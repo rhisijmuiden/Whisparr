@@ -6,6 +6,7 @@ interface CssExports {
   'backdrop': string;
   'body': string;
   'columns': string;
+  'factNote': string;
   'facts': string;
   'file': string;
   'fileFacts': string;

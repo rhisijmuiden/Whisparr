@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Dapper;
 using FizzWare.NBuilder;
 using FluentAssertions;
 using NUnit.Framework;
@@ -57,6 +58,35 @@ namespace NzbDrone.Core.Test.TvTests.EpisodeRepositoryTests
             Subject.FindByExternalId("abc").Id.Should().Be(_scene.Id);
             Subject.Find(_studio.Id, 3).Id.Should().Be(_scene.Id);
             Subject.Find(_studio.Id, "2024-05-01").Select(e => e.Id).Should().Equal(_scene.Id);
+        }
+
+        [Test]
+        public void should_keep_the_genres_of_a_movie()
+        {
+            _movie.Genres = new List<string> { "Drama", "Comedy, dark" };
+            Subject.Update(_movie);
+
+            Subject.GetMovies().Single().Genres.Should().Equal("Drama", "Comedy, dark");
+            Subject.Get(_scene.Id).Genres.Should().BeEmpty();
+        }
+
+        [Test]
+        public void should_read_and_update_a_scene_from_before_genres_existed()
+        {
+            using (var conn = Mocker.Resolve<IMainDatabase>().OpenConnection())
+            {
+                conn.Execute("UPDATE \"Episodes\" SET \"Genres\" = NULL");
+            }
+
+            var scene = Subject.Get(_scene.Id);
+            scene.Genres.Should().NotBeNull().And.BeEmpty();
+
+            scene.Title = "New title";
+            Subject.Update(scene);
+
+            Subject.Get(_scene.Id).Title.Should().Be("New title");
+            Subject.Get(_scene.Id).Genres.Should().BeEmpty();
+            Subject.GetMovies().Single().Genres.Should().BeEmpty();
         }
 
         [Test]

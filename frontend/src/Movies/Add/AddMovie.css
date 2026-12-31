@@ -1,7 +1,14 @@
 .search {
   display: flex;
-  margin-bottom: 20px;
+  gap: 8px;
+
   max-width: 820px;
+}
+
+.summary {
+  margin: 14px 0 16px;
+  color: var(--helpTextColor);
+  font-size: 13px;
 }
 
 .results {

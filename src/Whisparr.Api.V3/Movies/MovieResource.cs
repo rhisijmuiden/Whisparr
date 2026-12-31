@@ -5,6 +5,7 @@ using System.Linq;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.MediaCover;
 using NzbDrone.Core.MediaFiles;
+using NzbDrone.Core.MetadataSource.SiteCatalog;
 using NzbDrone.Core.Movies;
 using NzbDrone.Core.Tv;
 using Whisparr.Http.REST;
@@ -37,6 +38,13 @@ namespace Whisparr.Api.V3.Movies
         public long SizeOnDisk { get; set; }
         public string QualityName { get; set; }
         public bool InLibrary { get; set; }
+        public List<string> Genres { get; set; } = new List<string>();
+
+        // ISO 639-1 codes when known
+        public List<string> Languages { get; set; } = new List<string>();
+
+        // "file" or "studio" (an indication, not a fact), null when the language is unknown
+        public string LanguageSource { get; set; }
     }
 
     public class MoviePerformerResource
@@ -63,9 +71,11 @@ namespace Whisparr.Api.V3.Movies
 
     public static class MovieResourceMapper
     {
-        public static MovieResource ToMovieResource(this Episode movie, NzbDrone.Core.Tv.Series studio, EpisodeFile file)
+        public static MovieResource ToMovieResource(this Episode movie, NzbDrone.Core.Tv.Series studio, EpisodeFile file, string studioLanguage)
         {
-            return new MovieResource
+            var fileLanguages = SiteCatalogService.NormalizeLanguages(file?.MediaInfo?.AudioLanguages);
+
+            var resource = new MovieResource
             {
                 Id = movie.Id,
                 TpdbId = movie.TvdbId,
@@ -86,13 +96,26 @@ namespace Whisparr.Api.V3.Movies
                 Path = file == null || studio == null || file.RelativePath.IsNullOrWhiteSpace() ? null : Path.Combine(studio.Path, file.RelativePath),
                 SizeOnDisk = file?.Size ?? 0,
                 QualityName = file?.Quality?.Quality?.Name,
-                InLibrary = true
+                InLibrary = true,
+                Genres = movie.Genres ?? new List<string>()
             };
+
+            if (fileLanguages.Any())
+            {
+                resource.Languages = fileLanguages;
+                resource.LanguageSource = "file";
+            }
+            else
+            {
+                SetStudioLanguage(resource, studioLanguage);
+            }
+
+            return resource;
         }
 
-        public static MovieResource ToResource(this MovieInfo info, NzbDrone.Core.Tv.Series studio)
+        public static MovieResource ToResource(this MovieInfo info, NzbDrone.Core.Tv.Series studio, string studioLanguage)
         {
-            return new MovieResource
+            var resource = new MovieResource
             {
                 TpdbId = info.TpdbId,
                 Title = info.Title,
@@ -105,8 +128,24 @@ namespace Whisparr.Api.V3.Movies
                 StudioTitleSlug = studio?.TitleSlug,
                 StudioTpdbId = info.StudioTpdbId,
                 Performers = MapPerformers(info.Performers),
-                Images = MapImages(info.Images)
+                Images = MapImages(info.Images),
+                Genres = info.Genres ?? new List<string>()
             };
+
+            SetStudioLanguage(resource, studioLanguage);
+
+            return resource;
+        }
+
+        private static void SetStudioLanguage(MovieResource resource, string studioLanguage)
+        {
+            if (studioLanguage.IsNullOrWhiteSpace())
+            {
+                return;
+            }
+
+            resource.Languages = new List<string> { studioLanguage };
+            resource.LanguageSource = "studio";
         }
 
         private static List<MoviePerformerResource> MapPerformers(IEnumerable<Actor> actors)

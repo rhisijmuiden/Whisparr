@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Newtonsoft.Json.Linq;
@@ -58,6 +59,19 @@ namespace NzbDrone.Core.MetadataSource.Tpdb
             return Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp)
                 ? url
                 : null;
+        }
+
+        /// <summary>
+        /// The names in a list of { id, name } items such as tags, in their own order and without doubles.
+        /// </summary>
+        public static List<string> ToNames(JToken token)
+        {
+            return (token as JArray ?? new JArray())
+                .OfType<JObject>()
+                .Select(item => ToText(item["name"]))
+                .Where(name => name != null)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
         }
 
         public static DateTime? ToDate(JToken token)

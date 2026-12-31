@@ -20,6 +20,7 @@ namespace NzbDrone.Core.Movies
         public int StudioTpdbId { get; set; }
         public string StudioTitle { get; set; }
         public string StudioShortName { get; set; }
+        public List<string> Genres { get; set; } = new List<string>();
         public List<Actor> Performers { get; set; } = new List<Actor>();
         public List<MediaCover.MediaCover> Images { get; set; } = new List<MediaCover.MediaCover>();
 

@@ -6,6 +6,7 @@ interface CssExports {
   'results': string;
   'search': string;
   'serverMessage': string;
+  'summary': string;
 }
 export const cssExports: CssExports;
 export default cssExports;

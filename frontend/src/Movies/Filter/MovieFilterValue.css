@@ -1,0 +1,97 @@
+.value {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+
+  padding-left: 10px;
+  min-height: 38px;
+  border-radius: var(--radiusSmall);
+}
+
+.value:hover {
+  background-color: var(--surface3);
+}
+
+.label {
+  flex: 1 1 auto;
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.count {
+  flex: 0 0 auto;
+  margin-right: 8px;
+  color: var(--helpTextColor);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.none .label {
+  color: var(--helpTextColor);
+}
+
+.included .label {
+  font-weight: 600;
+}
+
+.excluded .label {
+  color: var(--helpTextColor);
+  text-decoration: line-through;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+
+  padding: 0;
+  width: 52px;
+  height: 32px;
+  border: 1px solid var(--inputBorderColor);
+  border-radius: var(--radiusSmall);
+  background-color: var(--inputBackgroundColor);
+  color: var(--helpTextColor);
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--primaryColor);
+  outline-offset: 2px;
+}
+
+.include:hover {
+  border-color: var(--successColor);
+  color: var(--successColor);
+}
+
+.exclude:hover {
+  border-color: var(--dangerColor);
+  color: var(--dangerColor);
+}
+
+.included .include {
+  border-color: var(--successColor);
+  background-color: var(--successColor);
+  color: var(--surface1);
+}
+
+.excluded .exclude {
+  border-color: var(--dangerColor);
+  background-color: var(--dangerColor);
+  color: var(--surface1);
+}
+
+@media only screen and (max-width: $breakpointSmall) {
+  .value {
+    min-height: 48px;
+  }
+
+  .button {
+    width: 56px;
+    height: 44px;
+  }
+}

@@ -175,6 +175,7 @@ namespace NzbDrone.Core.Movies
                 StudioTpdbId = TpdbResourceMapper.GetSiteId(item) ?? 0,
                 StudioTitle = MovieExtensions.CleanStudioName(TpdbJson.ToText(site?["name"])),
                 StudioShortName = TpdbJson.ToText(site?["short_name"]),
+                Genres = TpdbJson.ToNames(item["tags"]),
                 Performers = TpdbResourceMapper.MapPerformers(item).Select(SkyHookProxy.MapActors).ToList(),
                 Images = MapImages(item)
             };

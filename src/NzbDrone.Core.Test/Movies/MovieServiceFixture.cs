@@ -29,7 +29,7 @@ namespace NzbDrone.Core.Test.Movies
         public void Setup()
         {
             _inserted = null;
-            _info = new MovieInfo { TpdbId = 77, Title = "Foo Bar", ReleaseDate = new DateTime(2011, 5, 4, 0, 0, 0, DateTimeKind.Utc), Runtime = 120, StudioTpdbId = 9, StudioTitle = "Studio Name" };
+            _info = new MovieInfo { TpdbId = 77, Title = "Foo Bar", ReleaseDate = new DateTime(2011, 5, 4, 0, 0, 0, DateTimeKind.Utc), Runtime = 120, Genres = new List<string> { "Drama" }, StudioTpdbId = 9, StudioTitle = "Studio Name" };
             _studio = new Series { Id = 5, TvdbId = 9, Title = "Studio Name", MoviesOnly = true };
 
             Mocker.GetMock<IProvideMovieInfo>().SetupGet(s => s.HasApiKey).Returns(true);
@@ -75,6 +75,7 @@ namespace NzbDrone.Core.Test.Movies
             _inserted.SeasonNumber.Should().Be(2011);
             _inserted.AirDate.Should().Be("2011-05-04");
             _inserted.Runtime.Should().Be(120);
+            _inserted.Genres.Should().Equal("Drama");
             _inserted.Monitored.Should().BeTrue();
         }
 
@@ -180,8 +181,21 @@ namespace NzbDrone.Core.Test.Movies
 
             Mocker.GetMock<IEpisodeService>().Verify(s => s.UpdateEpisode(movie), Times.Once());
             movie.Title.Should().Be("Foo Bar");
+            movie.Genres.Should().Equal("Drama");
             movie.EpisodeFileId.Should().Be(3);
             movie.Monitored.Should().BeTrue();
+        }
+
+        [Test]
+        public void should_store_an_empty_list_when_there_are_no_genres()
+        {
+            var movie = GivenMovie();
+            movie.Genres = new List<string> { "Old" };
+            _info.Genres = null;
+
+            Subject.Execute(new RefreshMoviesCommand());
+
+            movie.Genres.Should().NotBeNull().And.BeEmpty();
         }
 
         [Test]

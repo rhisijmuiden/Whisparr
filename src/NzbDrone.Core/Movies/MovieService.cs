@@ -310,6 +310,7 @@ namespace NzbDrone.Core.Movies
             movie.SeasonNumber = info.Year ?? MovieExtensions.UnknownYearSeason;
             movie.AirDate = info.ReleaseDate?.ToString(Episode.AIR_DATE_FORMAT, System.Globalization.CultureInfo.InvariantCulture);
             movie.AirDateUtc = info.ReleaseDate;
+            movie.Genres = info.Genres ?? new List<string>();
             movie.Actors = info.Performers;
             movie.Images = info.Images;
         }

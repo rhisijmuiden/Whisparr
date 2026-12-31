@@ -12,6 +12,7 @@ namespace NzbDrone.Core.Tv
         {
             Images = new List<MediaCover.MediaCover>();
             Actors = new List<Actor>();
+            Genres = new List<string>();
         }
 
         public const string AIR_DATE_FORMAT = "yyyy-MM-dd";
@@ -34,6 +35,9 @@ namespace NzbDrone.Core.Tv
         public Ratings Ratings { get; set; }
         public List<MediaCover.MediaCover> Images { get; set; }
         public List<Actor> Actors { get; set; }
+
+        // Only movies have them. Never null: that would be stored as the text "null".
+        public List<string> Genres { get; set; }
         public DateTime? LastSearchTime { get; set; }
 
         public string SeriesTitle { get; private set; }

@@ -19,6 +19,9 @@ namespace NzbDrone.Core.MetadataSource.SiteCatalog
     {
         SiteBrowsePage Browse(SiteBrowseFilter filter);
         Dictionary<int, SiteCatalogEntry> GetEntries(IEnumerable<int> tpdbIds);
+
+        /// <summary>The languages of these sites, without the ones that are unknown. Doesn't read the rest of the catalog.</summary>
+        Dictionary<int, string> GetLanguages(IEnumerable<int> tpdbIds);
     }
 
     public class SiteCatalogService : ISiteCatalogService, IExecute<RefreshSiteCatalogCommand>
@@ -232,6 +235,30 @@ namespace NzbDrone.Core.MetadataSource.SiteCatalog
             return GetSnapshot().Where(e => ids.Contains(e.TpdbId))
                                 .GroupBy(e => e.TpdbId)
                                 .ToDictionary(g => g.Key, g => g.First());
+        }
+
+        public Dictionary<int, string> GetLanguages(IEnumerable<int> tpdbIds)
+        {
+            return _repository.FindByTpdbIds(tpdbIds)
+                              .Select(e => new { e.TpdbId, Language = NormalizeLanguage(e.Language) })
+                              .Where(e => IsKnownLanguage(e.Language))
+                              .ToDictionary(e => e.TpdbId, e => e.Language);
+        }
+
+        /// <summary>Normalized, without doubles and without the ones that are unknown.</summary>
+        public static List<string> NormalizeLanguages(IEnumerable<string> languages)
+        {
+            return (languages ?? Enumerable.Empty<string>())
+                .Select(NormalizeLanguage)
+                .Where(IsKnownLanguage)
+                .Distinct()
+                .ToList();
+        }
+
+        private static bool IsKnownLanguage(string normalized)
+        {
+            // Media files use "und" for undetermined
+            return normalized.IsNotNullOrWhiteSpace() && normalized != "und";
         }
 
         // The metadata server sends ISO codes in different cases and lengths, keep one spelling per language
