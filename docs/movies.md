@@ -137,3 +137,4 @@ length. Every genre, language, studio, performer and quality can be asked for (i
   outside a year or length range.
 * Counts next to a value are the number of movies that have it with all other groups applied.
 * The filter of the Movies page is remembered in the browser, the one of Add movie is not.
+* Pressing a genre in the details of a movie starts over with only that genre.

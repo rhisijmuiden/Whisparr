@@ -103,7 +103,8 @@ function loadView(): View {
       ? { ...DEFAULT_VIEW, ...(JSON.parse(stored) as Partial<View>) }
       : DEFAULT_VIEW;
 
-    return view.filter in PREDICATES && SORTS.includes(view.sort)
+    return FILTERS.some(({ key }) => key === view.filter) &&
+      SORTS.includes(view.sort)
       ? view
       : DEFAULT_VIEW;
   } catch {
@@ -302,19 +303,27 @@ function MovieIndex() {
   }, [focusFilterButton]);
 
   // From the details of a movie: a fresh start, so all movies of it are there
-  const handleGenrePress = useCallback((genre: string) => {
-    setOpenId(null);
-    setTerm('');
-    setView((v) => ({ ...v, filter: 'all' }));
-    setFilter(
-      setMode(
-        EMPTY_FILTER,
-        'genre',
-        { key: getValueKey('genre', genre), label: genre },
-        'include'
-      )
-    );
-  }, []);
+  const handleGenrePress = useCallback(
+    (genre: string) => {
+      setOpenId(null);
+
+      if (location.search) {
+        history.replace(location.pathname);
+      }
+
+      setTerm('');
+      setView((v) => ({ ...v, filter: 'all' }));
+      setFilter(
+        setMode(
+          EMPTY_FILTER,
+          'genre',
+          { key: getValueKey('genre', genre), label: genre },
+          'include'
+        )
+      );
+    },
+    [history, location]
+  );
 
   const handleResetPress = useCallback(() => {
     setTerm('');
