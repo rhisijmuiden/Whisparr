@@ -10,6 +10,7 @@ interface CssExports {
   'monitored': string;
   'releaseGroup': string;
   'runtime': string;
+  'siteTitle': string;
   'size': string;
   'status': string;
   'subtitles': string;

@@ -74,6 +74,7 @@ interface Series extends ModelBase {
   imdbId: string;
   monitored: boolean;
   moviesOnly?: boolean;
+  performerId?: string;
   monitorNewItems: MonitorNewItems;
   network: string;
   originalLanguage: Language;

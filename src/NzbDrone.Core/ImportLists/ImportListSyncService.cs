@@ -1,13 +1,16 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using NLog;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Common.Instrumentation.Extensions;
 using NzbDrone.Core.ImportLists.Exclusions;
+using NzbDrone.Core.ImportLists.TPDb;
 using NzbDrone.Core.IndexerSearch;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.MetadataSource;
 using NzbDrone.Core.Parser.Model;
+using NzbDrone.Core.Performers;
 using NzbDrone.Core.Tv;
 using NzbDrone.Core.Tv.Commands;
 
@@ -23,6 +26,7 @@ namespace NzbDrone.Core.ImportLists
         private readonly IEpisodeService _episodeService;
         private readonly IAddSeriesService _addSeriesService;
         private readonly IManageCommandQueue _commandQueueManager;
+        private readonly IPerformerFolderService _performerFolderService;
         private readonly Logger _logger;
 
         public ImportListSyncService(IImportListFactory importListFactory,
@@ -33,6 +37,7 @@ namespace NzbDrone.Core.ImportLists
                               IEpisodeService episodeService,
                               IAddSeriesService addSeriesService,
                               IManageCommandQueue commandQueueManager,
+                              IPerformerFolderService performerFolderService,
                               Logger logger)
         {
             _importListFactory = importListFactory;
@@ -43,12 +48,38 @@ namespace NzbDrone.Core.ImportLists
             _episodeService = episodeService;
             _addSeriesService = addSeriesService;
             _commandQueueManager = commandQueueManager;
+            _performerFolderService = performerFolderService;
             _logger = logger;
+        }
+
+        private static bool HasOwnFolder(ImportListDefinition definition)
+        {
+            return definition?.Settings is TPDbPerformerSettings { OwnFolder: true };
+        }
+
+        // New scenes come with the scheduled refresh of the library, here only folders that are not there yet are made
+        private void EnsurePerformerFolders(IEnumerable<ImportListDefinition> definitions)
+        {
+            foreach (var definition in definitions.Where(HasOwnFolder))
+            {
+                try
+                {
+                    _performerFolderService.EnsureFolder(definition);
+                }
+                catch (Exception ex)
+                {
+                    _logger.Error(ex, "Couldn't make the folder for {0}", definition.Name);
+                }
+            }
         }
 
         private void SyncAll()
         {
-            if (_importListFactory.AutomaticAddEnabled().Empty())
+            var enabled = _importListFactory.AutomaticAddEnabled();
+
+            EnsurePerformerFolders(enabled.Select(l => l.Definition).OfType<ImportListDefinition>());
+
+            if (enabled.Empty())
             {
                 _logger.Debug("No import lists with automatic add enabled");
 
@@ -64,6 +95,16 @@ namespace NzbDrone.Core.ImportLists
 
         private void SyncList(ImportListDefinition definition)
         {
+            if (HasOwnFolder(definition))
+            {
+                if (definition.EnableAutomaticAdd)
+                {
+                    _performerFolderService.Refresh(definition);
+                }
+
+                return;
+            }
+
             _logger.ProgressInfo("Starting Import List Refresh for List {0}", definition.Name);
 
             var listItems = _listFetcherAndParser.FetchSingleList(definition).ToList();

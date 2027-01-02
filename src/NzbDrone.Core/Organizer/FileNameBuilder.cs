@@ -233,8 +233,10 @@ namespace NzbDrone.Core.Organizer
 
                 UpdateMediaInfoIfNeeded(splitPattern, episodeFile, series);
 
-                AddSeriesTokens(tokenHandlers, series);
-                AddIdTokens(tokenHandlers, series);
+                // In the folder of a performer the file name still tells which site the scene is from
+                var site = GetSite(series, episodes);
+                AddSeriesTokens(tokenHandlers, site);
+                AddIdTokens(tokenHandlers, site);
                 AddEpisodeTokens(tokenHandlers, episodes);
                 AddMovieTokens(tokenHandlers, episodes, series);
                 AddEpisodeTitlePlaceholderTokens(tokenHandlers);
@@ -363,7 +365,8 @@ namespace NzbDrone.Core.Organizer
                 namingConfig = _namingConfigService.GetConfig();
             }
 
-            var pattern = namingConfig.SeriesFolderFormat;
+            // Year, network and id say something about a site, a performer only has a name
+            var pattern = series.IsPerformer ? "{Site Title}" : namingConfig.SeriesFolderFormat;
             var tokenHandlers = new Dictionary<string, Func<TokenMatch, string>>(FileNameBuilderTokenEqualityComparer.Instance);
 
             AddSeriesTokens(tokenHandlers, series);
@@ -631,6 +634,13 @@ namespace NzbDrone.Core.Organizer
                 var scene = episodes.FirstOrDefault();
                 return scene?.ExternalId ?? string.Empty;
             };
+        }
+
+        private static Series GetSite(Series series, List<Episode> episodes)
+        {
+            var scene = episodes.FirstOrDefault(e => e.IsPerformerScene && e.SiteTitle.IsNotNullOrWhiteSpace());
+
+            return scene == null ? series : new Series { TvdbId = scene.SiteId, Title = scene.SiteTitle, Year = scene.SeasonNumber };
         }
 
         private static bool IsMovie(List<Episode> episodes)

@@ -7,14 +7,15 @@ import styles from './SeriesDetailsLinks.css';
 
 function SeriesDetailsLinks(props) {
   const {
-    tvdbId
+    tvdbId,
+    performerId
   } = props;
 
   return (
     <div className={styles.links}>
       <Link
         className={styles.link}
-        to={`https://theporndb.net/sites/${tvdbId}`}
+        to={performerId ? `https://theporndb.net/performers/${performerId}` : `https://theporndb.net/sites/${tvdbId}`}
       >
         <Label
           className={styles.linkLabel}
@@ -29,7 +30,8 @@ function SeriesDetailsLinks(props) {
 }
 
 SeriesDetailsLinks.propTypes = {
-  tvdbId: PropTypes.number.isRequired
+  tvdbId: PropTypes.number.isRequired,
+  performerId: PropTypes.string
 };
 
 export default SeriesDetailsLinks;

@@ -23,6 +23,10 @@ namespace NzbDrone.Core.Tv
         // ThePornDB id. Scenes and movies have separate number ranges, never look it up without ItemType.
         public int TvdbId { get; set; }
         public string ExternalId { get; set; }
+
+        // Only for a scene in the folder of a followed performer: the site it is from. Otherwise 0, the series is the site.
+        public int SiteId { get; set; }
+        public string SiteTitle { get; set; }
         public int EpisodeFileId { get; set; }
         public int SeasonNumber { get; set; }
         public string Title { get; set; }
@@ -47,6 +51,7 @@ namespace NzbDrone.Core.Tv
         public Series Series { get; set; }
 
         public bool HasFile => EpisodeFileId > 0;
+        public bool IsPerformerScene => SiteId > 0;
         public bool IsMovie => ItemType == EpisodeItemType.Movie;
 
         public override string ToString()

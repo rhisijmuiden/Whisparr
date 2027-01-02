@@ -443,6 +443,7 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
 
   const {
     tvdbId,
+    performerId,
     title,
     runtime,
     ratings,
@@ -800,7 +801,12 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
                       </div>
                     </Label>
                   }
-                  tooltip={<SeriesDetailsLinks tvdbId={tvdbId} />}
+                  tooltip={
+                    <SeriesDetailsLinks
+                      tvdbId={tvdbId}
+                      performerId={performerId}
+                    />
+                  }
                   kind={kinds.INVERSE}
                   position={tooltipPositions.BOTTOM}
                 />

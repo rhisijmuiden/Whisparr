@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Dapper;
+using NzbDrone.Common.Extensions;
 using NzbDrone.Core.Datastore;
 using NzbDrone.Core.Messaging.Events;
 
@@ -15,6 +16,7 @@ namespace NzbDrone.Core.Tv
         List<Series> FindByTitleInexact(string cleanTitle);
         Series FindByTvdbId(int tvdbId);
         Series FindByPath(string path);
+        Series FindByPerformerId(string performerId);
         List<int> AllSeriesTvdbIds();
         Dictionary<int, string> AllSeriesPaths();
         Dictionary<int, List<int>> AllSeriesTags();
@@ -85,6 +87,11 @@ namespace NzbDrone.Core.Tv
                         .FirstOrDefault();
         }
 
+        public Series FindByPerformerId(string performerId)
+        {
+            return Query(s => s.PerformerId == performerId).FirstOrDefault();
+        }
+
         // Sites that are in the library as a site. A studio that is only there for its movies can still be added.
         public List<int> AllSeriesTvdbIds()
         {
@@ -133,8 +140,14 @@ namespace NzbDrone.Core.Tv
                 return series.First();
             }
 
-            // A studio that is only there for its movies must not get in the way of the site with the scenes
-            var sites = series.Where(s => !s.MoviesOnly).ToList();
+            // A studio that is only there for its movies must not get in the way of the site with the scenes,
+            // and neither must a followed performer with the same name as her or his own site
+            var sites = series.Where(s => !s.MoviesOnly && !s.IsPerformer).ToList();
+
+            if (sites.Empty())
+            {
+                sites = series.Where(s => s.IsPerformer).ToList();
+            }
 
             if (sites.Count == 1)
             {

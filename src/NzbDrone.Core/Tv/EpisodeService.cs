@@ -19,6 +19,7 @@ namespace NzbDrone.Core.Tv
         Episode FindEpisode(int seriesId, int absoluteEpisodeNumber);
         Episode FindEpisodeByTitle(int seriesId, int seasonNumber, string releaseTitle);
         Episode FindEpisode(int seriesId, string date, string part);
+        List<Episode> FindEpisodes(int seriesId, string date);
         Episode FindByExternalId(string externalId);
         Episode FindMovie(int tvdbId);
         List<Episode> GetMovies();
@@ -76,6 +77,11 @@ namespace NzbDrone.Core.Tv
         public Episode FindEpisode(int seriesId, string date, string part)
         {
             return FindOneByAirDate(seriesId, date, part);
+        }
+
+        public List<Episode> FindEpisodes(int seriesId, string date)
+        {
+            return _episodeRepository.Find(seriesId, date);
         }
 
         public Episode FindByExternalId(string externalId)

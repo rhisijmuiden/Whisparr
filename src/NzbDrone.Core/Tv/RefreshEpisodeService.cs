@@ -64,6 +64,8 @@ namespace NzbDrone.Core.Tv
                     episodeToUpdate.SeriesId = series.Id;
                     episodeToUpdate.TvdbId = episode.TvdbId;
                     episodeToUpdate.ExternalId = episode.ExternalId;
+                    episodeToUpdate.SiteId = episode.SiteId;
+                    episodeToUpdate.SiteTitle = episode.SiteTitle;
                     episodeToUpdate.SeasonNumber = episode.SeasonNumber;
                     episodeToUpdate.Runtime = episode.Runtime;
                     episodeToUpdate.AbsoluteEpisodeNumber = episode.AbsoluteEpisodeNumber;
@@ -198,6 +200,12 @@ namespace NzbDrone.Core.Tv
                 {
                     return titleMatch;
                 }
+            }
+
+            // Scenes of a performer on one date are from different sites, the date alone says nothing
+            if (series.IsPerformer)
+            {
+                return null;
             }
 
             // Fall back to the air date only when it is unambiguous, this handles title changes from the metadata source

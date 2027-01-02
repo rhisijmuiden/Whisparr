@@ -9,6 +9,7 @@ using NzbDrone.Core.IndexerSearch.Definitions;
 using NzbDrone.Core.Languages;
 using NzbDrone.Core.Parser;
 using NzbDrone.Core.Parser.Model;
+using NzbDrone.Core.Performers;
 using NzbDrone.Core.Tv;
 using NzbDrone.Test.Common;
 
@@ -201,6 +202,70 @@ namespace NzbDrone.Core.Test.ParserTests.ParsingServiceTests
             var result = Subject.Map(_parsedEpisodeInfo, 0);
 
             result.Series.Should().Be(_series);
+        }
+
+        private Series GivenPerformerFolder(bool wanted)
+        {
+            var folder = new Series { Id = 50, Title = "Jane Doe", CleanTitle = "janedoe", PerformerId = "jane-id" };
+
+            Mocker.GetMock<IPerformerSceneService>()
+                  .Setup(s => s.FindPerformer(It.IsAny<ParsedEpisodeInfo>(), It.Is<bool>(w => wanted || !w)))
+                  .Returns(folder);
+
+            return folder;
+        }
+
+        private void GivenPerformerScene(Series folder)
+        {
+            _parsedEpisodeInfo.AirDate = "2024-05-01";
+            _parsedEpisodeInfo.ReleaseTokens = "Jane Doe Summer Rain";
+
+            Mocker.GetMock<IEpisodeService>()
+                  .Setup(s => s.FindEpisodes(folder.Id, "2024-05-01"))
+                  .Returns(new List<Episode>
+                  {
+                      new Episode { Id = 7, SeriesId = folder.Id, SiteId = 3, SiteTitle = _series.Title, Title = "Summer Rain", AirDate = "2024-05-01" }
+                  });
+        }
+
+        [Test]
+        public void should_prefer_folder_of_performer_over_site()
+        {
+            GivenMatchBySeriesTitle();
+            var folder = GivenPerformerFolder(true);
+            GivenPerformerScene(folder);
+
+            var result = Subject.Map(_parsedEpisodeInfo, 0);
+
+            result.Series.Should().Be(folder);
+            result.Episodes.Single().Id.Should().Be(7);
+        }
+
+        [Test]
+        public void should_prefer_site_over_folder_where_the_scene_is_not_wanted()
+        {
+            GivenMatchBySeriesTitle();
+            GivenPerformerFolder(false);
+
+            Subject.Map(_parsedEpisodeInfo, 0).Series.Should().Be(_series);
+        }
+
+        [Test]
+        public void should_use_folder_of_performer_when_site_is_not_in_library()
+        {
+            var folder = GivenPerformerFolder(false);
+
+            Subject.Map(_parsedEpisodeInfo, 0).Series.Should().Be(folder);
+        }
+
+        [Test]
+        public void should_match_release_with_site_name_when_searching_for_performer()
+        {
+            var folder = new Series { Id = 50, Title = "Jane Doe", CleanTitle = "janedoe", PerformerId = "jane-id" };
+            GivenPerformerScene(folder);
+
+            Subject.Map(_parsedEpisodeInfo, 0, new SingleEpisodeSearchCriteria { Series = folder, Episodes = new List<Episode>() })
+                   .Series.Should().Be(folder);
         }
     }
 }

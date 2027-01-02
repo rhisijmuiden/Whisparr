@@ -11,6 +11,7 @@ using NzbDrone.Core.DecisionEngine;
 using NzbDrone.Core.Indexers;
 using NzbDrone.Core.IndexerSearch;
 using NzbDrone.Core.IndexerSearch.Definitions;
+using NzbDrone.Core.Performers;
 using NzbDrone.Core.Test.Framework;
 using NzbDrone.Core.Tv;
 
@@ -289,6 +290,28 @@ namespace NzbDrone.Core.Test.IndexerSearchTests
             var criteria = allCriteria.OfType<SeasonSearchCriteria>().ToList();
 
             criteria.Count.Should().Be(0);
+        }
+
+        [Test]
+        public async Task should_search_with_the_site_of_the_scene_in_the_folder_of_a_performer()
+        {
+            var folder = new Series { Id = 50, Title = "Jane Doe", PerformerId = "jane-id", Monitored = true };
+            var siteScene = new Episode { Id = 1, SeriesId = _xemSeries.Id, TvdbId = 9, AirDate = "2024-05-01" };
+            var scene = new Episode { Id = 2, SeriesId = 50, TvdbId = 9, SiteId = 7, SiteTitle = "Blue Site", Title = "Summer Rain", AirDate = "2024-05-01", SeasonNumber = 2024, Monitored = true };
+
+            Mocker.GetMock<ISeriesService>().Setup(s => s.GetSeries(50)).Returns(folder);
+            Mocker.GetMock<IPerformerSceneService>().Setup(s => s.FindInPerformerFolder(siteScene)).Returns(scene);
+
+            var criteria = WatchForSearchCriteria();
+
+            await Subject.EpisodeSearch(siteScene, false, false);
+
+            var single = criteria.OfType<SingleEpisodeSearchCriteria>().Single();
+            single.Series.Should().Be(folder);
+            single.Episodes.Single().Should().Be(scene);
+            single.SiteTitle.Should().Be("Blue Site");
+            single.SceneTitles.Should().Contain("Blue Site");
+            single.SceneTitles.Should().NotContain("Jane Doe");
         }
     }
 }

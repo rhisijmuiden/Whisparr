@@ -22,6 +22,7 @@ namespace NzbDrone.Core.Tv
         Series FindByTitleSlug(string slug);
         Series FindByTitleInexact(string title);
         Series FindByPath(string path);
+        Series FindByPerformerId(string performerId);
         void DeleteSeries(List<int> seriesIds, bool deleteFiles, bool addImportListExclusion);
         List<Series> GetAllSeries();
         List<int> AllSeriesTvdbIds();
@@ -158,6 +159,11 @@ namespace NzbDrone.Core.Tv
         public Series FindByPath(string path)
         {
             return _seriesRepository.FindByPath(path);
+        }
+
+        public Series FindByPerformerId(string performerId)
+        {
+            return _seriesRepository.FindByPerformerId(performerId);
         }
 
         public Series FindByTitle(string title, int year)

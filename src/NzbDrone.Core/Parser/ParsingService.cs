@@ -5,6 +5,7 @@ using NzbDrone.Common.Extensions;
 using NzbDrone.Common.Instrumentation.Extensions;
 using NzbDrone.Core.IndexerSearch.Definitions;
 using NzbDrone.Core.Parser.Model;
+using NzbDrone.Core.Performers;
 using NzbDrone.Core.Tv;
 
 namespace NzbDrone.Core.Parser
@@ -24,14 +25,17 @@ namespace NzbDrone.Core.Parser
     {
         private readonly IEpisodeService _episodeService;
         private readonly ISeriesService _seriesService;
+        private readonly IPerformerSceneService _performerSceneService;
         private readonly Logger _logger;
 
         public ParsingService(IEpisodeService episodeService,
                               ISeriesService seriesService,
+                              IPerformerSceneService performerSceneService,
                               Logger logger)
         {
             _episodeService = episodeService;
             _seriesService = seriesService;
+            _performerSceneService = performerSceneService;
             _logger = logger;
         }
 
@@ -42,6 +46,14 @@ namespace NzbDrone.Core.Parser
             if (parsedEpisodeInfo == null)
             {
                 return _seriesService.FindByTitle(title);
+            }
+
+            // A scene of a followed performer belongs in the folder of that performer, also when its site is in the library
+            var performer = _performerSceneService.FindPerformer(parsedEpisodeInfo, true);
+
+            if (performer != null)
+            {
+                return performer;
             }
 
             var series = _seriesService.FindByTitle(parsedEpisodeInfo.SeriesTitle);
@@ -57,7 +69,7 @@ namespace NzbDrone.Core.Parser
                                                     parsedEpisodeInfo.SeriesTitleInfo.Year);
             }
 
-            return series;
+            return series ?? _performerSceneService.FindPerformer(parsedEpisodeInfo, false);
         }
 
         private Series GetSeriesByAllTitles(ParsedEpisodeInfo parsedEpisodeInfo)
@@ -205,7 +217,7 @@ namespace NzbDrone.Core.Parser
 
         private List<Episode> GetEpisodes(ParsedEpisodeInfo parsedEpisodeInfo, Series series, SearchCriteriaBase searchCriteria)
         {
-            var episodeInfo = GetDailyEpisode(series, parsedEpisodeInfo.AirDate, parsedEpisodeInfo.ReleaseTokens, searchCriteria);
+            var episodeInfo = GetDailyEpisode(series, parsedEpisodeInfo, searchCriteria);
 
             if (episodeInfo != null)
             {
@@ -291,8 +303,23 @@ namespace NzbDrone.Core.Parser
             Series series = null;
             var hasSeriesTitle = !parsedEpisodeInfo.SeriesTitle.IsNullOrWhiteSpace();
 
-            if (searchCriteria != null)
+            if (searchCriteria == null)
             {
+                var performer = _performerSceneService.FindPerformer(parsedEpisodeInfo, true);
+
+                if (performer != null)
+                {
+                    return new FindSeriesResult(performer, SeriesMatchType.Title);
+                }
+            }
+            else
+            {
+                // The release has the name of the site, not of the performer
+                if (searchCriteria.Series.IsPerformer && GetEpisodes(parsedEpisodeInfo, searchCriteria.Series, searchCriteria).Any())
+                {
+                    return new FindSeriesResult(searchCriteria.Series, SeriesMatchType.Title);
+                }
+
                 if (hasSeriesTitle && searchCriteria.Series.CleanTitle == parsedEpisodeInfo.SeriesTitle.CleanSeriesTitle())
                 {
                     return new FindSeriesResult(searchCriteria.Series, SeriesMatchType.Title);
@@ -376,6 +403,12 @@ namespace NzbDrone.Core.Parser
 
             if (series == null)
             {
+                series = _performerSceneService.FindPerformer(parsedEpisodeInfo, false);
+                matchType = SeriesMatchType.Title;
+            }
+
+            if (series == null)
+            {
                 _logger.Debug("No matching series {0}", parsedEpisodeInfo.SeriesTitle);
                 return null;
             }
@@ -383,8 +416,16 @@ namespace NzbDrone.Core.Parser
             return new FindSeriesResult(series, matchType);
         }
 
-        private Episode GetDailyEpisode(Series series, string airDate, string part, SearchCriteriaBase searchCriteria)
+        private Episode GetDailyEpisode(Series series, ParsedEpisodeInfo parsedEpisodeInfo, SearchCriteriaBase searchCriteria)
         {
+            var airDate = parsedEpisodeInfo.AirDate;
+            var part = parsedEpisodeInfo.ReleaseTokens;
+
+            if (series.IsPerformer)
+            {
+                return PerformerSceneMatcher.Find(_episodeService.FindEpisodes(series.Id, airDate), parsedEpisodeInfo, false);
+            }
+
             Episode episodeInfo = null;
 
             if (searchCriteria != null)

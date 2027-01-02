@@ -43,6 +43,7 @@ interface EpisodeRowProps {
   finaleType?: string;
   title: string;
   itemType?: string;
+  siteTitle?: string;
   isSaving?: boolean;
   unverifiedSceneNumbering?: boolean;
   // episodeFilePath?: string;
@@ -72,6 +73,7 @@ function EpisodeRow({
   finaleType,
   title,
   itemType,
+  siteTitle,
   isSaving,
   // episodeFilePath,
   // episodeFileRelativePath,
@@ -130,6 +132,10 @@ function EpisodeRow({
                 finaleType={finaleType}
                 showOpenSeriesButton={false}
               />
+
+              {siteTitle ? (
+                <div className={styles.siteTitle}>{siteTitle}</div>
+              ) : null}
             </TableRowCell>
           );
         }

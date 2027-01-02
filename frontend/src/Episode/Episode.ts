@@ -27,6 +27,8 @@ interface Episode extends ModelBase {
   overview: string;
   title: string;
   itemType?: EpisodeItemType;
+  siteId?: number;
+  siteTitle?: string;
   episodeFile?: object;
   hasFile: boolean;
   monitored: boolean;

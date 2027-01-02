@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Microsoft.AspNetCore.Mvc;
 using NzbDrone.Core.ImportLists.TPDb;
+using NzbDrone.Core.Performers;
 using Whisparr.Http;
 
 namespace Whisparr.Api.V3.Performers
@@ -9,10 +10,12 @@ namespace Whisparr.Api.V3.Performers
     public class PerformerController : Controller
     {
         private readonly IPerformerFollowService _followService;
+        private readonly IPerformerSiteCleanupService _cleanupService;
 
-        public PerformerController(IPerformerFollowService followService)
+        public PerformerController(IPerformerFollowService followService, IPerformerSiteCleanupService cleanupService)
         {
             _followService = followService;
+            _cleanupService = cleanupService;
         }
 
         [HttpGet("search")]
@@ -51,6 +54,13 @@ namespace Whisparr.Api.V3.Performers
             _followService.SyncNow(id);
 
             return Accepted();
+        }
+
+        [HttpGet("cleanup")]
+        [Produces("application/json")]
+        public List<PerformerSiteCleanupItem> GetCleanup()
+        {
+            return _cleanupService.GetCandidates();
         }
     }
 }

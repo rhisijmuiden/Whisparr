@@ -52,7 +52,7 @@ namespace NzbDrone.Core.Tv
                     return false;
                 }
 
-                if (_metadataSource.IsUsingThePornDb && !IsDueAtThePornDb(series))
+                if ((series.IsPerformer || _metadataSource.IsUsingThePornDb) && !IsDueAtThePornDb(series))
                 {
                     _logger.Trace("Series {0} was refreshed recently enough for ThePornDB, should not be refreshed.", series.Title);
                     return false;

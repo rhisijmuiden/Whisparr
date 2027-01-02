@@ -4,6 +4,11 @@
   white-space: nowrap;
 }
 
+.siteTitle {
+  color: var(--helpTextColor);
+  font-size: 12px;
+}
+
 .monitored {
   composes: cell from '~Components/Table/Cells/TableRowCell.css';
 
