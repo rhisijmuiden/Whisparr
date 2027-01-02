@@ -15,6 +15,7 @@ using NzbDrone.Core.MetadataSource;
 using NzbDrone.Core.MetadataSource.Cache;
 using NzbDrone.Core.MetadataSource.SkyHook;
 using NzbDrone.Core.Movies;
+using NzbDrone.Core.Performers;
 using NzbDrone.Core.Tv.Commands;
 using NzbDrone.Core.Tv.Events;
 
@@ -27,6 +28,8 @@ namespace NzbDrone.Core.Tv
         private readonly ISeriesService _seriesService;
         private readonly IEpisodeService _episodeService;
         private readonly IRefreshEpisodeService _refreshEpisodeService;
+        private readonly IProvidePerformerInfo _performerInfo;
+        private readonly IPerformerSceneService _performerSceneService;
         private readonly IEventAggregator _eventAggregator;
         private readonly IDiskScanService _diskScanService;
         private readonly ICheckIfSeriesShouldBeRefreshed _checkIfSeriesShouldBeRefreshed;
@@ -40,6 +43,8 @@ namespace NzbDrone.Core.Tv
                                     ISeriesService seriesService,
                                     IEpisodeService episodeService,
                                     IRefreshEpisodeService refreshEpisodeService,
+                                    IProvidePerformerInfo performerInfo,
+                                    IPerformerSceneService performerSceneService,
                                     IEventAggregator eventAggregator,
                                     IDiskScanService diskScanService,
                                     ICheckIfSeriesShouldBeRefreshed checkIfSeriesShouldBeRefreshed,
@@ -53,6 +58,8 @@ namespace NzbDrone.Core.Tv
             _seriesService = seriesService;
             _episodeService = episodeService;
             _refreshEpisodeService = refreshEpisodeService;
+            _performerInfo = performerInfo;
+            _performerSceneService = performerSceneService;
             _eventAggregator = eventAggregator;
             _diskScanService = diskScanService;
             _checkIfSeriesShouldBeRefreshed = checkIfSeriesShouldBeRefreshed;
@@ -80,7 +87,7 @@ namespace NzbDrone.Core.Tv
 
             try
             {
-                var tuple = _seriesInfo.GetSeriesInfo(series.TvdbId);
+                var tuple = series.IsPerformer ? _performerInfo.GetPerformerInfo(series) : _seriesInfo.GetSeriesInfo(series.TvdbId);
                 seriesInfo = tuple.Item1;
                 episodes = tuple.Item2;
             }
@@ -141,6 +148,7 @@ namespace NzbDrone.Core.Tv
 
             _seriesService.UpdateSeries(series, publishUpdatedEvent: false);
             _refreshEpisodeService.RefreshEpisodeInfo(series, episodes);
+            _performerSceneService.SettleDoubles(series.Id);
 
             _logger.Debug("Finished series refresh for {0}", series.Title);
             _eventAggregator.PublishEvent(new SeriesUpdatedEvent(series));

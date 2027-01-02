@@ -210,7 +210,7 @@ namespace NzbDrone.Core.Extras.Metadata.Consumers.Xbmc
                     xmlResult += Environment.NewLine;
                 }
 
-                xmlResult += "https://theporndb.net/sites/" + series.TvdbId;
+                xmlResult += series.IsPerformer ? "https://theporndb.net/performers/" + series.PerformerId : "https://theporndb.net/sites/" + series.TvdbId;
             }
 
             return xmlResult.IsNullOrWhiteSpace() ? null : new MetadataFileResult("tvshow.nfo", xmlResult);

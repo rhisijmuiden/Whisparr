@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using NzbDrone.Core.Tv;
 
 namespace NzbDrone.Core.IndexerSearch.Definitions
@@ -10,9 +11,11 @@ namespace NzbDrone.Core.IndexerSearch.Definitions
         public string Performer { get; set; }
         public string ExternalId { get; set; }
 
+        public override string SiteTitle => Episodes?.FirstOrDefault(e => e.IsPerformerScene && !string.IsNullOrWhiteSpace(e.SiteTitle))?.SiteTitle ?? Series.Title;
+
         public override string ToString()
         {
-            return string.Format("[{0} : {1} - {2}]", Series.Title, Performer, EpisodeTitle);
+            return string.Format("[{0} : {1} - {2}]", SiteTitle, Performer, EpisodeTitle);
         }
     }
 }

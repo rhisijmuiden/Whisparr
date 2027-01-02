@@ -28,6 +28,7 @@ namespace NzbDrone.Core.ImportLists.TPDb
         public TPDbPerformerSettings()
         {
             ExcludedSiteIds = new List<int>();
+            OwnFolder = true;
         }
 
         // Required by IImportListSettings interface but not used - URL comes from config
@@ -44,6 +45,9 @@ namespace NzbDrone.Core.ImportLists.TPDb
 
         [FieldDefinition(3, Label = "Performer Image", Hidden = HiddenType.Hidden)]
         public string PerformerImage { get; set; }
+
+        [FieldDefinition(4, Label = "One folder for this performer", Type = FieldType.Checkbox, HelpText = "Put all scenes in one folder with the name of the performer, instead of adding every site")]
+        public bool OwnFolder { get; set; }
 
         public NzbDroneValidationResult Validate()
         {

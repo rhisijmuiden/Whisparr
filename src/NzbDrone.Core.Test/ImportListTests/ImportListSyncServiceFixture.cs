@@ -4,10 +4,13 @@ using Moq;
 using NUnit.Framework;
 using NzbDrone.Core.ImportLists;
 using NzbDrone.Core.ImportLists.Exclusions;
+using NzbDrone.Core.ImportLists.TPDb;
 using NzbDrone.Core.MetadataSource;
 using NzbDrone.Core.Parser.Model;
+using NzbDrone.Core.Performers;
 using NzbDrone.Core.Test.Framework;
 using NzbDrone.Core.Tv;
+using NzbDrone.Test.Common;
 
 namespace NzbDrone.Core.Test.ImportListTests
 {
@@ -164,6 +167,72 @@ namespace NzbDrone.Core.Test.ImportListTests
 
             Mocker.GetMock<IImportListExclusionService>()
                 .Verify(v => v.All(), Times.Never);
+        }
+
+        private ImportListDefinition GivenFollowedPerformer(bool ownFolder)
+        {
+            var definition = new ImportListDefinition
+            {
+                Id = 9,
+                Name = "Follow: Jane Doe",
+                EnableAutomaticAdd = true,
+                Settings = new TPDbPerformerSettings { PerformerId = "jane-id", OwnFolder = ownFolder }
+            };
+
+            var list = new Mock<IImportList>();
+            list.SetupGet(l => l.Definition).Returns(definition);
+
+            Mocker.GetMock<IImportListFactory>().Setup(v => v.Get(9)).Returns(definition);
+            Mocker.GetMock<IImportListFactory>().Setup(v => v.AutomaticAddEnabled(It.IsAny<bool>())).Returns(new List<IImportList> { list.Object });
+            Mocker.GetMock<IFetchAndParseImportList>().Setup(v => v.FetchSingleList(definition)).Returns(_importListReports);
+
+            return definition;
+        }
+
+        [Test]
+        public void should_make_the_folder_of_a_followed_performer()
+        {
+            var definition = GivenFollowedPerformer(true);
+            _importListReports.Clear();
+
+            Subject.Execute(new ImportListSyncCommand());
+
+            Mocker.GetMock<IPerformerFolderService>().Verify(v => v.EnsureFolder(definition), Times.Once());
+            Mocker.GetMock<IAddSeriesService>().Verify(v => v.AddSeries(It.Is<List<Series>>(l => l.Any()), It.IsAny<bool>()), Times.Never());
+        }
+
+        [Test]
+        public void should_continue_when_the_folder_of_one_performer_fails()
+        {
+            var definition = GivenFollowedPerformer(true);
+            Mocker.GetMock<IPerformerFolderService>().Setup(v => v.EnsureFolder(definition)).Throws(new System.IO.IOException("disk"));
+
+            Subject.Execute(new ImportListSyncCommand());
+
+            Mocker.GetMock<IFetchAndParseImportList>().Verify(v => v.Fetch(), Times.Once());
+            ExceptionVerification.ExpectedErrors(1);
+        }
+
+        [Test]
+        public void should_refresh_the_folder_instead_of_adding_sites()
+        {
+            var definition = GivenFollowedPerformer(true);
+
+            Subject.Execute(new ImportListSyncCommand(9));
+
+            Mocker.GetMock<IPerformerFolderService>().Verify(v => v.Refresh(definition), Times.Once());
+            Mocker.GetMock<IFetchAndParseImportList>().Verify(v => v.FetchSingleList(It.IsAny<ImportListDefinition>()), Times.Never());
+        }
+
+        [Test]
+        public void should_still_add_sites_when_own_folder_is_off()
+        {
+            var definition = GivenFollowedPerformer(false);
+
+            Subject.Execute(new ImportListSyncCommand(9));
+
+            Mocker.GetMock<IPerformerFolderService>().Verify(v => v.Refresh(It.IsAny<ImportListDefinition>()), Times.Never());
+            Mocker.GetMock<IFetchAndParseImportList>().Verify(v => v.FetchSingleList(definition), Times.Once());
         }
     }
 }

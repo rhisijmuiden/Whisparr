@@ -9,6 +9,7 @@ import FormLabel from 'Components/Form/FormLabel';
 import TextInput from 'Components/Form/TextInput';
 import Icon from 'Components/Icon';
 import Button from 'Components/Link/Button';
+import Link from 'Components/Link/Link';
 import SpinnerButton from 'Components/Link/SpinnerButton';
 import LoadingIndicator from 'Components/Loading/LoadingIndicator';
 import PageContent from 'Components/Page/PageContent';
@@ -24,6 +25,7 @@ import { fetchRootFolders } from 'Store/Actions/rootFolderActions';
 import { InputChanged } from 'typings/inputs';
 import getErrorMessage from 'Utilities/Object/getErrorMessage';
 import translate from 'Utilities/String/translate';
+import PerformerSiteCleanup from './PerformerSiteCleanup';
 import styles from './FollowedPerformers.css';
 
 interface PerformerSearchResult {
@@ -46,6 +48,11 @@ interface FollowedPerformer {
   qualityProfileId: number;
   lastSync?: string;
   hasFailures: boolean;
+  seriesId?: number;
+  titleSlug?: string;
+  path?: string;
+  sceneCount: number;
+  sceneFileCount: number;
 }
 
 interface FollowRequest {
@@ -102,6 +109,20 @@ function PerformerPhoto({
       ) : null}
     </div>
   );
+}
+
+function PerformerFolderLink({
+  titleSlug,
+  children,
+}: {
+  titleSlug?: string;
+  children: React.ReactNode;
+}) {
+  if (!titleSlug) {
+    return <>{children}</>;
+  }
+
+  return <Link to={`/site/${titleSlug}`}>{children}</Link>;
 }
 
 function FollowedPerformers() {
@@ -290,14 +311,30 @@ function FollowedPerformers() {
             <div className={styles.grid}>
               {followedItems.map((performer) => (
                 <div key={performer.id} className={styles.card}>
-                  <PerformerPhoto
-                    name={performer.name}
-                    image={performer.image}
-                    isFollowed={true}
-                  />
+                  <PerformerFolderLink titleSlug={performer.titleSlug}>
+                    <PerformerPhoto
+                      name={performer.name}
+                      image={performer.image}
+                      isFollowed={true}
+                    />
+                  </PerformerFolderLink>
 
                   <div className={styles.body}>
-                    <div className={styles.name}>{performer.name}</div>
+                    <div className={styles.name}>
+                      <PerformerFolderLink titleSlug={performer.titleSlug}>
+                        {performer.name}
+                      </PerformerFolderLink>
+                    </div>
+
+                    <div className={styles.meta} title={performer.path}>
+                      {performer.seriesId
+                        ? translate('PerformerSceneProgress', {
+                            fileCount: performer.sceneFileCount,
+                            sceneCount: performer.sceneCount,
+                          })
+                        : translate('PerformerFolderPending')}
+                    </div>
+
                     <div className={styles.meta}>
                       {performer.lastSync
                         ? translate('LastSyncedAt', {
@@ -328,6 +365,8 @@ function FollowedPerformers() {
             </div>
           ) : null}
         </section>
+
+        <PerformerSiteCleanup onCleanedUp={refresh} />
 
         <section className={styles.section}>
           <div className={styles.sectionHeader}>

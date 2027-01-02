@@ -10,6 +10,7 @@ using NzbDrone.Core.DecisionEngine;
 using NzbDrone.Core.Indexers;
 using NzbDrone.Core.IndexerSearch.Definitions;
 using NzbDrone.Core.Parser.Model;
+using NzbDrone.Core.Performers;
 using NzbDrone.Core.Tv;
 
 namespace NzbDrone.Core.IndexerSearch
@@ -29,18 +30,21 @@ namespace NzbDrone.Core.IndexerSearch
         private readonly ISeriesService _seriesService;
         private readonly IEpisodeService _episodeService;
         private readonly IMakeDownloadDecision _makeDownloadDecision;
+        private readonly IPerformerSceneService _performerSceneService;
         private readonly Logger _logger;
 
         public ReleaseSearchService(IIndexerFactory indexerFactory,
                                 ISeriesService seriesService,
                                 IEpisodeService episodeService,
                                 IMakeDownloadDecision makeDownloadDecision,
+                                IPerformerSceneService performerSceneService,
                                 Logger logger)
         {
             _indexerFactory = indexerFactory;
             _seriesService = seriesService;
             _episodeService = episodeService;
             _makeDownloadDecision = makeDownloadDecision;
+            _performerSceneService = performerSceneService;
             _logger = logger;
         }
 
@@ -53,6 +57,8 @@ namespace NzbDrone.Core.IndexerSearch
 
         public async Task<List<DownloadDecision>> EpisodeSearch(Episode episode, bool userInvokedSearch, bool interactiveSearch)
         {
+            episode = _performerSceneService.FindInPerformerFolder(episode) ?? episode;
+
             var series = _seriesService.GetSeries(episode.SeriesId);
 
             if (episode.IsMovie)
@@ -139,6 +145,18 @@ namespace NzbDrone.Core.IndexerSearch
             searchSpec.ReleaseDate = releaseDate;
             searchSpec.Performer = episode.Actors.Select(p => p.Name).FirstOrDefault();
             searchSpec.EpisodeTitle = episode.Title;
+
+            if (searchSpec.SiteTitle != series.Title)
+            {
+                var slug = searchSpec.SiteTitle.ToUrlSlug();
+                searchSpec.SceneTitles = new List<string> { searchSpec.SiteTitle };
+
+                if (slug.IsNotNullOrWhiteSpace())
+                {
+                    searchSpec.SceneTitles.Add(slug);
+                }
+            }
+
             searchSpec.ExternalId = episode.ExternalId;
 
             var decisions = await Dispatch(indexer => indexer.Fetch(searchSpec), searchSpec);

@@ -24,3 +24,4 @@ export const COMPUTE_VIDEO_HASHES = 'ComputeVideoHashes';
 export const REMOVE_SMALLER_DUPLICATES = 'RemoveSmallerDuplicates';
 export const WATCH_FOLDER_SCAN = 'WatchFolderScan';
 export const REFRESH_SITE_CATALOG = 'RefreshSiteCatalog';
+export const PERFORMER_SITE_CLEANUP = 'PerformerSiteCleanup';

@@ -107,7 +107,7 @@ namespace NzbDrone.Core.Indexers.Newznab
                     if (Settings.SearchSiteTitleOnly)
                     {
                         // Use Site name
-                        var siteTitle = NewsnabifyTitle(searchCriteria.Series.Title);
+                        var siteTitle = NewsnabifyTitle(searchCriteria.SiteTitle);
                         var searchQuery = $"&q={siteTitle}+{sitePlusEpisodeTitle}";
                         pageableRequests.Add(GetPagedRequests(MaxPages, Settings.Categories, "search", searchQuery));
 
@@ -173,7 +173,7 @@ namespace NzbDrone.Core.Indexers.Newznab
                     if (Settings.SearchSiteTitleOnly)
                     {
                         // Use Site name
-                        var siteTitle = NewsnabifyTitle(searchCriteria.Series.Title);
+                        var siteTitle = NewsnabifyTitle(searchCriteria.SiteTitle);
                         var searchQuery = $"&q={siteTitle}+{normalizedQueryTitle}";
                         pageableRequests.Add(GetPagedRequests(MaxPages, Settings.Categories, "search", searchQuery));
 

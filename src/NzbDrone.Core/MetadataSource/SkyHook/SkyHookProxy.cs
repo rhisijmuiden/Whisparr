@@ -310,7 +310,7 @@ namespace NzbDrone.Core.MetadataSource.SkyHook
             }
         }
 
-        private static Episode MapEpisode(EpisodeResource oracleEpisode)
+        internal static Episode MapEpisode(EpisodeResource oracleEpisode)
         {
             var episode = new Episode();
             episode.TvdbId = oracleEpisode.ForeignId;
@@ -336,7 +336,7 @@ namespace NzbDrone.Core.MetadataSource.SkyHook
             return episode;
         }
 
-        private static Season MapSeason(int seasonResource)
+        internal static Season MapSeason(int seasonResource)
         {
             return new Season
             {

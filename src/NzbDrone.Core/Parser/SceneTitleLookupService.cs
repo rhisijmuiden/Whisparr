@@ -4,6 +4,7 @@ using System.Linq;
 using NLog;
 using NzbDrone.Common.Cache;
 using NzbDrone.Common.Extensions;
+using NzbDrone.Core.Performers;
 using NzbDrone.Core.Tv;
 
 namespace NzbDrone.Core.Parser
@@ -86,7 +87,7 @@ namespace NzbDrone.Core.Parser
         {
             var seriesIds = _seriesService.GetAllSeriesPaths().Keys.ToList();
 
-            return seriesIds.Any() ? _episodeService.GetEpisodesBySeries(seriesIds).Scenes() : new List<Episode>();
+            return seriesIds.Any() ? _episodeService.GetEpisodesBySeries(seriesIds).Scenes().WithoutDoubles() : new List<Episode>();
         }
     }
 }

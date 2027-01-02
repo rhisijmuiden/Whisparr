@@ -40,7 +40,7 @@ namespace NzbDrone.Core.Tv
 
             if (previouslyAired != null && previouslyAired.Any())
             {
-                var missing = previouslyAired.Select(e => _episodeService.GetEpisode(e)).Where(e => !e.HasFile).ToList();
+                var missing = previouslyAired.Select(e => _episodeService.GetEpisode(e)).Where(e => !e.HasFile && e.Monitored).ToList();
 
                 if (missing.Any())
                 {

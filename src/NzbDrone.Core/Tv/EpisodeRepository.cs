@@ -7,6 +7,7 @@ using NzbDrone.Core.Datastore;
 using NzbDrone.Core.Languages;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.Messaging.Events;
+using NzbDrone.Core.Performers;
 using NzbDrone.Core.Qualities;
 
 namespace NzbDrone.Core.Tv
@@ -17,6 +18,9 @@ namespace NzbDrone.Core.Tv
         List<Episode> Find(int seriesId, string date);
         Episode FindByExternalId(string externalId);
         Episode FindMovie(int tvdbId);
+        List<Episode> FindPerformerScenes(string date);
+        List<Episode> FindScenesByTvdbId(int tvdbId);
+        List<Episode> FindDoubles(int seriesId);
         List<Episode> GetMovies();
         List<Episode> GetEpisodes(int seriesId);
         List<Episode> GetEpisodes(int seriesId, int seasonNumber);
@@ -69,6 +73,12 @@ namespace NzbDrone.Core.Tv
 
             var episodes = Query(e => e.ExternalId == externalId && e.ItemType != EpisodeItemType.Movie).ToList();
 
+            // The same scene below its site and in the folder of a followed performer
+            if (episodes.Count > 1 && episodes[0].TvdbId > 0 && episodes.All(e => e.TvdbId == episodes[0].TvdbId))
+            {
+                return episodes.PreferPerformerFolder();
+            }
+
             if (episodes.Count > 1)
             {
                 _logger.Warn("Multiple episodes found with external ID '{0}', skipping automatic match to require manual import", externalId);
@@ -81,6 +91,27 @@ namespace NzbDrone.Core.Tv
         public Episode FindMovie(int tvdbId)
         {
             return Query(e => e.TvdbId == tvdbId && e.ItemType == EpisodeItemType.Movie).FirstOrDefault();
+        }
+
+        public List<Episode> FindPerformerScenes(string date)
+        {
+            return Query(e => e.AirDate == date && e.SiteId > 0);
+        }
+
+        public List<Episode> FindScenesByTvdbId(int tvdbId)
+        {
+            return Query(e => e.TvdbId == tvdbId && e.ItemType != EpisodeItemType.Movie);
+        }
+
+        // Scenes that are in the folder of a followed performer and somewhere else too, as far as this series has them
+        public List<Episode> FindDoubles(int seriesId)
+        {
+            var scenes = Query(Builder().Where("\"Episodes\".\"ItemType\" != 1 AND \"Episodes\".\"TvdbId\" IN (" +
+                                               "SELECT \"s\".\"TvdbId\" FROM \"Episodes\" \"s\" WHERE \"s\".\"SeriesId\" = @doublesOf AND \"s\".\"ItemType\" != 1 AND \"s\".\"TvdbId\" > 0 AND EXISTS (" +
+                                               "SELECT 1 FROM \"Episodes\" \"p\" WHERE \"p\".\"TvdbId\" = \"s\".\"TvdbId\" AND \"p\".\"SiteId\" > 0))",
+                                               new { doublesOf = seriesId }));
+
+            return scenes.GroupBy(e => e.TvdbId).Where(g => g.Count() > 1).SelectMany(g => g).ToList();
         }
 
         public List<Episode> GetMovies()

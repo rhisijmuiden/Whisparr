@@ -170,9 +170,10 @@ namespace NzbDrone.Core.Tv
 
         private Series AddSkyhookData(Series newSeries)
         {
-            if (newSeries.MoviesOnly)
+            if (newSeries.MoviesOnly || newSeries.IsPerformer)
             {
                 // The movie told which studio it is. Asking for the site would load all of its scenes.
+                // A performer is no site at all, the first refresh brings the scenes.
                 newSeries.Seasons = new List<Season>();
 
                 return newSeries;

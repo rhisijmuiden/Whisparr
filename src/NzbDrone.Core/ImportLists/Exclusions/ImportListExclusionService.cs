@@ -70,7 +70,7 @@ namespace NzbDrone.Core.ImportLists.Exclusions
 
             var exclusionsToAdd = new List<ImportListExclusion>();
 
-            foreach (var series in message.Series.DistinctBy(s => s.TvdbId))
+            foreach (var series in message.Series.Where(s => !s.IsPerformer).DistinctBy(s => s.TvdbId))
             {
                 var existingExclusion = _repo.FindByTvdbId(series.TvdbId);
 

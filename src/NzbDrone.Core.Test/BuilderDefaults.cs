@@ -13,6 +13,9 @@ namespace NzbDrone.Core.Test
         {
             BuilderSetup.DisablePropertyNamingFor<Episode, EpisodeItemType>(e => e.ItemType);
             BuilderSetup.DisablePropertyNamingFor<Series, bool>(s => s.MoviesOnly);
+            BuilderSetup.DisablePropertyNamingFor<Series, string>(s => s.PerformerId);
+            BuilderSetup.DisablePropertyNamingFor<Episode, int>(e => e.SiteId);
+            BuilderSetup.DisablePropertyNamingFor<Episode, string>(e => e.SiteTitle);
         }
     }
 }

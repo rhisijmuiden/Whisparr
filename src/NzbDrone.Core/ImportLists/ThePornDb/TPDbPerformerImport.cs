@@ -38,6 +38,12 @@ namespace NzbDrone.Core.ImportLists.TPDb
         {
             var series = new List<ImportListItemInfo>();
 
+            // The folder of the performer is refreshed like a site, there are no sites to add
+            if (Settings.OwnFolder)
+            {
+                return series;
+            }
+
             try
             {
                 var remoteSeries = _customProxy.GetPerformer(Settings);

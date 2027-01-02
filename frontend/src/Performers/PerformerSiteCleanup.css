@@ -1,0 +1,54 @@
+.cleanup {
+  margin-bottom: 28px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background-color: var(--cardBackgroundColor);
+  box-shadow: 0 2px 8px var(--cardShadowColor);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.title {
+  margin: 0;
+  font-weight: 600;
+  font-size: 20px;
+}
+
+.info {
+  margin: 8px 0 14px;
+  color: var(--helpTextColor);
+}
+
+.sites {
+  display: grid;
+  overflow-y: auto;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 10px;
+
+  max-height: 420px;
+}
+
+.site {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.check {
+  flex: 0 0 auto;
+}
+
+.name {
+  font-weight: 600;
+}
+
+.meta {
+  color: var(--helpTextColor);
+  font-size: 13px;
+}

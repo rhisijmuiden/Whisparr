@@ -15,6 +15,10 @@ namespace Whisparr.Api.V3.Episodes
         public int SeriesId { get; set; }
         public int TvdbId { get; set; }
         public EpisodeItemType ItemType { get; set; }
+
+        // Only for a scene in the folder of a followed performer
+        public int? SiteId { get; set; }
+        public string SiteTitle { get; set; }
         public int EpisodeFileId { get; set; }
         public int SeasonNumber { get; set; }
         public string Title { get; set; }
@@ -53,6 +57,8 @@ namespace Whisparr.Api.V3.Episodes
                 SeriesId = model.SeriesId,
                 TvdbId = model.TvdbId,
                 ItemType = model.ItemType,
+                SiteId = model.IsPerformerScene ? model.SiteId : null,
+                SiteTitle = model.SiteTitle,
                 EpisodeFileId = model.EpisodeFileId,
                 SeasonNumber = model.SeasonNumber,
                 Title = model.Title,

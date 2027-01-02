@@ -8,11 +8,15 @@ using NzbDrone.Common.Extensions;
 using NzbDrone.Core.Configuration;
 using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.Messaging.Commands;
+using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.MetadataSource.Cache;
 using NzbDrone.Core.MetadataSource.Tpdb;
+using NzbDrone.Core.Performers;
 using NzbDrone.Core.Profiles.Qualities;
 using NzbDrone.Core.RootFolders;
+using NzbDrone.Core.SeriesStats;
 using NzbDrone.Core.Tv;
+using NzbDrone.Core.Tv.Events;
 
 namespace NzbDrone.Core.ImportLists.TPDb
 {
@@ -48,6 +52,13 @@ namespace NzbDrone.Core.ImportLists.TPDb
         public HashSet<int> Tags { get; set; }
         public DateTime? LastSync { get; set; }
         public bool HasFailures { get; set; }
+
+        // The folder in the library, empty as long as it is not made yet
+        public int? SeriesId { get; set; }
+        public string TitleSlug { get; set; }
+        public string Path { get; set; }
+        public int SceneCount { get; set; }
+        public int SceneFileCount { get; set; }
     }
 
     public class FollowPerformerRequest
@@ -62,10 +73,10 @@ namespace NzbDrone.Core.ImportLists.TPDb
     }
 
     /// <summary>
-    /// "Follow" a performer: stored as a ThePornDB performer import list that adds the site and monitors
-    /// only that performer's scenes, so new scenes are picked up by the normal import list sync.
+    /// "Follow" a performer: stored as a ThePornDB performer import list. All scenes go in one folder with the name
+    /// of the performer, which the library treats like a site.
     /// </summary>
-    public class PerformerFollowService : IPerformerFollowService
+    public class PerformerFollowService : IPerformerFollowService, IHandle<SeriesDeletedEvent>
     {
         private const int MaxSearchResults = 30;
 
@@ -77,6 +88,8 @@ namespace NzbDrone.Core.ImportLists.TPDb
         private readonly IManageCommandQueue _commandQueueManager;
         private readonly IRootFolderService _rootFolderService;
         private readonly IQualityProfileService _qualityProfileService;
+        private readonly IPerformerFolderService _performerFolderService;
+        private readonly ISeriesStatisticsService _seriesStatisticsService;
         private readonly Logger _logger;
 
         public PerformerFollowService(IImportListFactory importListFactory,
@@ -87,6 +100,8 @@ namespace NzbDrone.Core.ImportLists.TPDb
                                       IManageCommandQueue commandQueueManager,
                                       IRootFolderService rootFolderService,
                                       IQualityProfileService qualityProfileService,
+                                      IPerformerFolderService performerFolderService,
+                                      ISeriesStatisticsService seriesStatisticsService,
                                       Logger logger)
         {
             _importListFactory = importListFactory;
@@ -97,6 +112,8 @@ namespace NzbDrone.Core.ImportLists.TPDb
             _commandQueueManager = commandQueueManager;
             _rootFolderService = rootFolderService;
             _qualityProfileService = qualityProfileService;
+            _performerFolderService = performerFolderService;
+            _seriesStatisticsService = seriesStatisticsService;
             _logger = logger;
         }
 
@@ -137,6 +154,8 @@ namespace NzbDrone.Core.ImportLists.TPDb
             return GetFollowedDefinitions().Select(d =>
             {
                 var settings = (TPDbPerformerSettings)d.Settings;
+                var folder = settings.OwnFolder ? _performerFolderService.Find(settings.PerformerId) : null;
+                var statistics = folder == null ? null : _seriesStatisticsService.SeriesStatistics(folder.Id, folder.QualityProfileId);
 
                 return new FollowedPerformer
                 {
@@ -149,8 +168,13 @@ namespace NzbDrone.Core.ImportLists.TPDb
                     RootFolderPath = d.RootFolderPath,
                     QualityProfileId = d.QualityProfileId,
                     Tags = d.Tags,
-                    LastSync = _importListStatusService.GetLastSyncListInfo(d.Id),
-                    HasFailures = statuses.ContainsKey(d.Id)
+                    LastSync = settings.OwnFolder ? folder?.LastInfoSync : _importListStatusService.GetLastSyncListInfo(d.Id),
+                    HasFailures = statuses.ContainsKey(d.Id),
+                    SeriesId = folder?.Id,
+                    TitleSlug = folder?.TitleSlug,
+                    Path = folder?.Path,
+                    SceneCount = statistics?.TotalEpisodeCount ?? 0,
+                    SceneFileCount = statistics?.EpisodeFileCount ?? 0
                 };
             })
             .OrderBy(p => p.Name)
@@ -207,7 +231,8 @@ namespace NzbDrone.Core.ImportLists.TPDb
                 {
                     PerformerId = performerId,
                     PerformerName = name,
-                    PerformerImage = IsHttpUrl(request.Image) ? request.Image : null
+                    PerformerImage = IsHttpUrl(request.Image) ? request.Image : null,
+                    OwnFolder = true
                 }
             };
 
@@ -222,8 +247,8 @@ namespace NzbDrone.Core.ImportLists.TPDb
 
             _logger.Info("Now following performer {0} ({1})", name, performerId);
 
-            // Pull the performer's scenes straight away instead of waiting for the next scheduled sync.
-            _commandQueueManager.Push(new ImportListSyncCommand(definition.Id));
+            // Make the folder and get the scenes straight away instead of waiting for the next scheduled sync.
+            _performerFolderService.Resume(definition);
 
             return GetFollowed().First(f => f.Id == definition.Id);
         }
@@ -237,7 +262,34 @@ namespace NzbDrone.Core.ImportLists.TPDb
                 throw new NzbDroneClientException(HttpStatusCode.NotFound, "Followed performer not found.");
             }
 
+            var settings = definition.Settings as TPDbPerformerSettings;
+
             _importListFactory.Delete(id);
+
+            if (settings is { OwnFolder: true })
+            {
+                _performerFolderService.Release(settings.PerformerId);
+            }
+        }
+
+        public void Handle(SeriesDeletedEvent message)
+        {
+            // Otherwise the next sync would bring the deleted folder back
+            var performerIds = message.Series.Where(s => s.IsPerformer).Select(s => s.PerformerId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            if (performerIds.Empty())
+            {
+                return;
+            }
+
+            foreach (var definition in GetFollowedDefinitions())
+            {
+                if (definition.Settings is TPDbPerformerSettings { OwnFolder: true } settings && performerIds.Contains(settings.PerformerId?.Trim() ?? string.Empty))
+                {
+                    _logger.Info("The folder of {0} was deleted, no longer following", settings.PerformerName ?? definition.Name);
+                    _importListFactory.Delete(definition.Id);
+                }
+            }
         }
 
         public void SyncNow(int? id)

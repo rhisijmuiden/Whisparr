@@ -23,6 +23,10 @@ namespace NzbDrone.Core.Tv
 
         // The studio was added for its movies, its scenes are not tracked
         public bool MoviesOnly { get; set; }
+
+        // ThePornDB id of a followed performer. Then this is not a site but the folder with all scenes of that performer.
+        public string PerformerId { get; set; }
+        public bool IsPerformer => PerformerId.IsNotNullOrWhiteSpace();
         public string CleanTitle { get; set; }
         public string SortTitle { get; set; }
         public SeriesStatusType Status { get; set; }

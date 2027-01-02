@@ -64,6 +64,9 @@ namespace Whisparr.Api.V3.Series
         // View only: the studio is only there for its movies
         public bool MoviesOnly { get; set; }
 
+        // View only: not a site, but the folder with all scenes of this followed performer
+        public string PerformerId { get; set; }
+
         public bool? EpisodesChanged { get; set; }
     }
 
@@ -82,6 +85,7 @@ namespace Whisparr.Api.V3.Series
 
                        Title = model.Title,
                        MoviesOnly = model.MoviesOnly,
+                       PerformerId = model.PerformerId,
 
                        // AlternateTitles
                        SortTitle = model.SortTitle,
